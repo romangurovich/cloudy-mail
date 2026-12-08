@@ -1,0 +1,183 @@
+# Cloudy Mail
+
+A self-hosted mail client for an address on your own domain, built entirely on Cloudflare.
+It sends through [Email Service](https://developers.cloudflare.com/email-service/), receives through
+Email Routing, stores everything in D1 and R2, and sits behind Cloudflare Access. There are no
+servers to run and no third-party mail provider.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/romangurovich/cloudy-mail)
+
+![Inbox](docs/inbox.jpg)
+
+![Markdown composer with live preview](docs/composer.jpg)
+
+## Features
+
+- **Markdown composer:** a formatting toolbar, live split preview, `⌘B` `⌘I` `⌘K`, list and quote
+  continuation on Enter, and `⌘↵` to send. Mail goes out as styled HTML plus a plain-text part.
+- **Attachments:** add them with the file picker or drag-and-drop. Pasted images are embedded inline
+  (`cid:`). Forwarding keeps the original's attachments.
+- **Real mailbox:** Inbox, Starred, Sent, Drafts (autosaved), Archive and Trash. Messages are grouped
+  into conversations by `In-Reply-To` and `References`. Reply, reply all and forward thread correctly
+  in other mail clients.
+- **Search, bulk actions with undo, keyboard shortcuts,** contact autocomplete and live unread counts.
+- **Keep your current inbox:** optionally forward every incoming message to Gmail or another
+  address, so Cloudy Mail runs alongside it.
+- **Private by default:** Cloudflare Access protects the app, and the Worker also checks the Access
+  JWT. Incoming HTML renders in a sandboxed iframe with no scripts. Remote images (tracking pixels)
+  are blocked until you click "Show images".
+
+## What you need
+
+- A Cloudflare account, with your domain's DNS on Cloudflare.
+- The **Workers Paid** plan ($5/month) to send to any address. On the free plan, Email Service only
+  delivers to addresses you've verified. Paid includes 3,000 emails a month, then $0.35 per 1,000.
+- Node.js 20 or newer, for the setup script.
+
+## Setup
+
+```bash
+git clone https://github.com/romangurovich/cloudy-mail
+cd cloudy-mail
+npm install
+npm run setup
+```
+
+The setup script asks four questions:
+
+1. Your address, e.g. `you@example.com`.
+2. Your display name.
+3. The hostname for the app, e.g. `mail.example.com`.
+4. An optional address to forward copies to.
+
+Then it takes care of these steps:
+
+| Step | How |
+|---|---|
+| Log in to Cloudflare | `wrangler login` |
+| Turn on **Email Sending** for your domain (SPF, DKIM and bounce records) | `wrangler email sending enable` |
+| Turn on **Email Routing** for your domain | `wrangler email routing enable` |
+| Create the **D1 database** and **R2 bucket**, and apply the schema | `wrangler d1` / `wrangler r2` |
+| Deploy the Worker to your hostname | `wrangler deploy` |
+| Route your address to the Worker | `wrangler email routing rules` |
+| Protect the app with **Cloudflare Access** | You create the app in the dashboard and paste its AUD tag. The script detects the team domain and redeploys. |
+
+Before it changes anything risky, it stops and asks first:
+
+- **Routing:** if your domain already receives mail somewhere else (Google Workspace, Fastmail and so
+  on), it warns you that Email Routing would take over the domain's MX records. Use `--skip-receive`
+  for a send-only setup.
+- **DMARC:** if your domain has no DMARC record, it tells you that Cloudflare will add one with
+  `p=reject`.
+- **Existing rules:** if your address already has a routing rule, it shows you where mail goes today
+  before switching it to the Worker.
+
+It's safe to run again. Each run checks what's already in place and only changes what's missing. For
+scripted runs, pass `--yes` and flags (`npm run setup -- --help`):
+
+```bash
+npm run setup -- --yes --address you@example.com --display-name "Your Name" \
+  --hostname mail.example.com --forward-to you@gmail.com --access-aud <aud>
+```
+
+### Using the Deploy button instead
+
+The button forks this repo, then creates and deploys the Worker, database and bucket. Leave the
+`ACCESS_*` fields blank, because the app has no Access application to point at yet. Then clone your fork
+and run `npm install && npm run setup` to finish the email and Access steps. Until Access is set up,
+the app shows an "almost ready" page and refuses every request.
+
+### Doing the Access step by hand
+
+1. In the Cloudflare dashboard, go to **Zero Trust → Access controls → Applications → Add an
+   application → Self-hosted**. The first time, it asks you to pick a team name and the free plan.
+2. Set the **public hostname** to your app's hostname.
+3. Add a policy: **Allow** → Include → **Emails** → your email.
+4. Copy the **Application Audience (AUD) Tag**. It's on the application, under Additional settings.
+
+Then set `ACCESS_TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`) and `ACCESS_AUD` in
+`wrangler.jsonc` and run `npm run deploy`. Or give the tag to `npm run setup -- --access-aud <aud>`.
+
+## Configuration
+
+These live in `wrangler.jsonc` under `vars`:
+
+| Variable | Meaning |
+|---|---|
+| `FROM_EMAIL` | The address you send and receive as |
+| `FROM_NAME` | Display name on outgoing mail |
+| `FORWARD_TO` | Optional. Forward every incoming message here as well. Must be a verified Email Routing destination. |
+| `APP_NAME` | Name shown in the header and tab |
+| `ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com` |
+| `ACCESS_AUD` | The Access application's AUD tag. The app stays locked until it and the team domain are set. |
+
+## How it works
+
+```
+                       ┌──────────────── Cloudflare ────────────────┐
+ you ── Access ──────▶ │ Worker (src/)  ── D1: messages, threads    │
+                       │   ├─ fetch: UI (public/) + JSON API        │
+ the internet ── MX ─▶ │   ├─ email(): parse → store → forward ──────┼─▶ your Gmail (optional)
+                       │   └─ EMAIL.send() ── Email Service ────────┼─▶ recipients
+                       │                    R2: raw .eml + files    │
+                       └────────────────────────────────────────────┘
+```
+
+| Path | What |
+|---|---|
+| `src/index.js` | Entry point: `fetch` (Access check, then API or static UI) and `email` |
+| `src/api.js` | JSON API: messages, threads, drafts, attachments, sending, search, contacts |
+| `src/inbound.js` | Parses incoming mail (`postal-mime`), threads it, stores it, then forwards it |
+| `src/markdown.js` | Markdown → email-safe HTML (`marked` plus inlined styles) |
+| `src/auth.js` | Cloudflare Access JWT verification (signature, issuer, audience, expiry) |
+| `public/` | The client (`index.html`, `app.js`, `app.css`), plain JS with no build step |
+| `migrations/` | D1 schema |
+| `scripts/setup.mjs` | The setup script, with no dependencies beyond wrangler |
+
+**Security notes**
+- All mail content is treated as untrusted. HTML bodies render in `sandbox` iframes without
+  `allow-scripts`, with a CSP that blocks remote resources until you opt in.
+- Attachments are served with `Content-Security-Policy: sandbox` and `nosniff`. Only images and PDFs
+  open inline; everything else downloads.
+- Every request that changes data must be same-origin and carry an `X-Requested-With` header.
+- Incoming mail is stored before it's forwarded. Storage is idempotent on Message-ID, so
+  redeliveries aren't duplicated. A failed forward (for example, an unverified destination) never
+  loses a message that was stored.
+
+## Local development
+
+```bash
+echo 'DEV_BYPASS_AUTH=true' > .dev.vars   # skips Access locally; never set this in production
+npm run db:migrate:local
+npm run dev
+```
+
+Simulate incoming mail:
+
+```bash
+curl -X POST 'http://localhost:8787/cdn-cgi/handler/email?from=a@example.org&to=you@example.com' \
+  --data-binary @message.eml
+```
+
+Locally nothing is delivered. Wrangler prints each outgoing message and writes its parts under
+`.wrangler/tmp/email/`.
+
+## Limits
+
+These come from Cloudflare Email Service, which is in beta, so they may change:
+
+- 50 recipients per message
+- 32 attachments, up to 18 MB raw (25 MiB encoded)
+- A daily sending quota that starts small and grows with good sending reputation
+
+## Uninstall
+
+1. Point your address's Email Routing rule back to an email destination, or delete the rule.
+2. Delete the Worker: `npx wrangler delete`.
+3. Delete the database and bucket: `npx wrangler d1 delete <name>` and
+   `npx wrangler r2 bucket delete <name>`.
+4. Delete the Access application.
+
+## License
+
+[MIT](LICENSE)
