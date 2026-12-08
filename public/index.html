@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Cloudy Mail</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <button class="icon-btn mobile-only" id="menuBtn" aria-label="Folders">☰</button>
+    <div class="brand" id="brand">Cloudy <span>Mail</span></div>
+    <form class="search" id="searchForm" role="search">
+      <input id="search" type="search" placeholder="Search mail  ( / )" autocomplete="off">
+    </form>
+    <div class="who" id="who"></div>
+  </header>
+
+  <div class="app" id="app">
+    <nav class="sidebar" id="sidebar">
+      <button class="compose-btn" id="composeBtn">Compose <kbd>c</kbd></button>
+      <ul class="folders" id="folders">
+        <li><a href="#/inbox" data-folder="inbox">Inbox <span class="count" id="count-inbox"></span></a></li>
+        <li><a href="#/starred" data-folder="starred">Starred <span class="count muted" id="count-starred"></span></a></li>
+        <li><a href="#/sent" data-folder="sent">Sent</a></li>
+        <li><a href="#/drafts" data-folder="drafts">Drafts <span class="count muted" id="count-drafts"></span></a></li>
+        <li><a href="#/archive" data-folder="archive">Archive</a></li>
+        <li><a href="#/trash" data-folder="trash">Trash</a></li>
+      </ul>
+      <div class="sidebar-foot" id="sidebarFoot"></div>
+    </nav>
+
+    <section class="list-pane" id="listPane">
+      <div class="list-toolbar">
+        <label class="check"><input type="checkbox" id="selectAll" aria-label="Select all"></label>
+        <div class="bulk" id="bulk"></div>
+        <button class="icon-btn" id="refreshBtn" title="Refresh">↻</button>
+      </div>
+      <div class="list-title" id="listTitle"></div>
+      <ul class="msg-list" id="msgList"></ul>
+      <button class="load-more" id="loadMore" hidden>Load more</button>
+    </section>
+
+    <main class="view-pane" id="viewPane">
+      <div class="empty-state" id="emptyState">
+        <p>No conversation selected.</p>
+        <p class="hint"><kbd>c</kbd> compose · <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>r</kbd> reply · <kbd>a</kbd> reply all · <kbd>f</kbd> forward · <kbd>e</kbd> archive · <kbd>#</kbd> trash · <kbd>s</kbd> star</p>
+      </div>
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <datalist id="contacts"></datalist>
+  <input type="file" id="filePicker" multiple hidden>
+  <input type="file" id="imagePicker" accept="image/*" multiple hidden>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

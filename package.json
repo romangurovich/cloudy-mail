@@ -1,0 +1,53 @@
+{
+  "name": "cloudy-mail",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A self-hosted mail client for your own domain, on Cloudflare Workers, Email Service, D1 and R2.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy && npm run db:migrate",
+    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "check": "node --check src/index.js && node --check public/app.js && node --check scripts/setup.mjs"
+  },
+  "dependencies": {
+    "marked": "^18.4.0",
+    "postal-mime": "^4.2.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.1"
+  },
+  "cloudflare": {
+    "bindings": {
+      "FROM_EMAIL": {
+        "description": "The address you'll send and receive as, e.g. `you@example.com`. Its domain must be a zone in this Cloudflare account."
+      },
+      "FROM_NAME": {
+        "description": "Display name on outgoing mail."
+      },
+      "FORWARD_TO": {
+        "description": "Optional. Also forward every incoming message to this address. It must be a **verified** Email Routing destination address."
+      },
+      "APP_NAME": {
+        "description": "Shown in the app header and browser tab."
+      },
+      "ACCESS_TEAM_DOMAIN": {
+        "description": "Leave blank for now: run `npm run setup` afterwards. Your Cloudflare Access team domain, e.g. `https://yourteam.cloudflareaccess.com`."
+      },
+      "ACCESS_AUD": {
+        "description": "Leave blank for now: run `npm run setup` afterwards. The Access application's AUD tag. The mailbox stays locked until it's set."
+      }
+    }
+  },
+  "allowScripts": {
+    "workerd": true,
+    "esbuild": true,
+    "fsevents": false
+  }
+}

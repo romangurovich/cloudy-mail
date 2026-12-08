@@ -1,0 +1,436 @@
+#!/usr/bin/env node
+// Cloudy Mail setup: connects this project to your Cloudflare account, end to end.
+//
+//   npm run setup                       interactive
+//   npm run setup -- --help             all flags (for scripted / repeat runs)
+//
+// Safe to re-run: every step checks the current state first and only changes what's missing.
+
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
+import { stdin, stdout, argv, env as processEnv, exit } from 'node:process';
+
+/* ------------------------------------------------------------------------------------------------ */
+/* Flags                                                                                            */
+
+const FLAGS = {
+  address: 'Address to send and receive as, e.g. you@example.com',
+  'display-name': 'Display name on outgoing mail',
+  hostname: 'Where the app is served, e.g. mail.example.com',
+  'forward-to': 'Also forward incoming mail here ("none" to disable)',
+  worker: 'Worker name (default: from wrangler.jsonc)',
+  'access-aud': 'AUD tag of the Access application protecting the hostname',
+  'access-team-domain': 'Access team domain, e.g. https://yourteam.cloudflareaccess.com (detected if omitted)',
+  'skip-receive': 'Send-only: leave Email Routing alone',
+  yes: 'Accept defaults and confirm every step without asking',
+};
+
+const args = {};
+for (let i = 2; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '--help' || a === '-h') {
+    console.log('Usage: npm run setup -- [flags]\n');
+    for (const [k, v] of Object.entries(FLAGS)) console.log(`  --${k.padEnd(20)} ${v}`);
+    exit(0);
+  }
+  const m = a.match(/^--([a-z-]+)(?:=(.*))?$/);
+  if (!m || !(m[1] in FLAGS)) fail(`Unknown argument: ${a}. Run with --help.`);
+  const boolean = m[1] === 'yes' || m[1] === 'skip-receive';
+  args[m[1]] = boolean ? true : m[2] ?? argv[++i];
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+/* Output and prompts                                                                               */
+
+const c = (code) => (s) => (stdout.isTTY ? `\x1b[${code}m${s}\x1b[0m` : s);
+const bold = c(1);
+const dim = c(2);
+const green = c(32);
+const yellow = c(33);
+const red = c(31);
+
+let stepNo = 0;
+const step = (title) => console.log(`\n${bold(`${++stepNo}. ${title}`)}`);
+const ok = (msg) => console.log(`   ${green('✓')} ${msg}`);
+const info = (msg) => console.log(`   ${msg}`);
+const warn = (msg) => console.log(`   ${yellow('!')} ${msg}`);
+function fail(msg) {
+  console.error(`\n${red('✘')} ${msg}`);
+  exit(1);
+}
+
+let rl;
+const prompt = () => (rl ||= createInterface({ input: stdin, output: stdout }));
+
+async function ask(question, def, { validate } = {}) {
+  if (args.yes && def) return def;
+  if (!stdin.isTTY) fail(`No terminal to ask "${question}". Pass it as a flag (see --help).`);
+  for (;;) {
+    const answer = (await prompt().question(`   ${question}${def ? dim(` [${def}]`) : ''}: `)).trim() || def || '';
+    const problem = validate?.(answer);
+    if (!problem) return answer;
+    warn(problem);
+  }
+}
+
+async function confirm(question, def = true) {
+  if (args.yes) return true;
+  if (!stdin.isTTY) fail(`No terminal to confirm "${question}". Re-run with --yes to accept every step.`);
+  const a = (await prompt().question(`   ${question} ${dim(def ? '[Y/n]' : '[y/N]')} `)).trim().toLowerCase();
+  return a ? a.startsWith('y') : def;
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+/* Wrangler                                                                                         */
+
+const childEnv = { ...processEnv };
+const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
+
+/** Runs wrangler and returns its output. `interactive` streams to the terminal instead. */
+function wrangler(argList, { interactive = false, allowFail = false } = {}) {
+  const r = spawnSync('npx', ['--no-install', 'wrangler', ...argList], {
+    env: childEnv,
+    encoding: 'utf8',
+    stdio: interactive ? 'inherit' : ['ignore', 'pipe', 'pipe'],
+    shell: process.platform === 'win32',
+  });
+  const out = interactive ? '' : strip(`${r.stdout || ''}${r.stderr || ''}`);
+  if (r.status !== 0 && !allowFail) {
+    if (out) console.error(dim(out.trim().split('\n').slice(-15).join('\n')));
+    fail(`wrangler ${argList.join(' ')} failed.`);
+  }
+  return { ok: r.status === 0, out };
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+/* wrangler.jsonc                                                                                   */
+
+const CONFIG = 'wrangler.jsonc';
+
+function parseJsonc(text) {
+  let out = '';
+  let inStr = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      out += ch;
+      if (ch === '\\') out += text[++i];
+      else if (ch === '"') inStr = false;
+    } else if (ch === '"') {
+      inStr = true;
+      out += ch;
+    } else if (ch === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+      out += '\n';
+    } else if (ch === '/' && text[i + 1] === '*') {
+      i = text.indexOf('*/', i + 2) + 1;
+    } else out += ch;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
+
+function renderConfig(cfg) {
+  const j = (v) => JSON.stringify(v);
+  return `{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": ${j(cfg.worker)},
+  "main": "src/index.js",
+  "compatibility_date": ${j(cfg.compatibilityDate)},
+${cfg.accountId ? `  "account_id": ${j(cfg.accountId)},\n` : ''}
+  // Served on your own hostname, behind a Cloudflare Access application.
+  "routes": [{ "pattern": ${j(cfg.hostname)}, "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // The Worker runs before static assets, so the Access check covers the UI too.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+
+  // Cloudflare Email Service, restricted to your own address.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": [${j(cfg.address)}] }],
+
+  "d1_databases": [{ "binding": "DB", "database_name": ${j(cfg.dbName)}, ${cfg.dbId ? `"database_id": ${j(cfg.dbId)}, ` : ''}"migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "MAIL", "bucket_name": ${j(cfg.bucket)} }],
+
+  "vars": {
+    "FROM_EMAIL": ${j(cfg.address)},
+    "FROM_NAME": ${j(cfg.displayName)},
+    "FORWARD_TO": ${j(cfg.forwardTo)},
+    "APP_NAME": ${j(cfg.appName)},
+    "ACCESS_TEAM_DOMAIN": ${j(cfg.teamDomain)},
+    "ACCESS_AUD": ${j(cfg.aud)}
+  },
+
+  "observability": { "enabled": true }
+}
+`;
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+/* DNS (over HTTPS, so nothing here touches your local resolver cache)                              */
+
+async function dns(name, type) {
+  try {
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`, {
+      headers: { accept: 'application/dns-json' },
+    });
+    const d = await r.json();
+    return (d.Answer || []).filter((a) => a.type === { MX: 15, TXT: 16 }[type]).map((a) => a.data.replace(/^"|"$/g, '').replace(/" "/g, ''));
+  } catch {
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+
+const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
+const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
+
+async function main() {
+  console.log(bold('\nCloudy Mail setup'));
+  console.log(dim('Connects this project to Cloudflare: sending, receiving, storage, Access and deploy.'));
+
+  /* --- 1. Cloudflare login ------------------------------------------------------------------------ */
+  step('Cloudflare account');
+  if (!wrangler(['--version'], { allowFail: true }).ok) fail('Wrangler is not installed here. Run `npm install` first.');
+  let who = wrangler(['whoami'], { allowFail: true }).out;
+  if (/not authenticated|You are not logged in/i.test(who)) {
+    info('Opening the browser to log in to Cloudflare…');
+    wrangler(['login'], { interactive: true });
+    who = wrangler(['whoami']).out;
+  }
+  const loginEmail = who.match(/associated with the email (\S+?)\.?$/m)?.[1] || null;
+  const accounts = [...who.matchAll(/│\s*(.+?)\s*│\s*([0-9a-f]{32})\s*│/g)].map((m) => ({ name: m[1], id: m[2] }));
+  const existing = parseJsonc(readFileSync(CONFIG, 'utf8'));
+  let accountId = processEnv.CLOUDFLARE_ACCOUNT_ID || existing.account_id || null;
+  if (!accountId && accounts.length > 1) {
+    accounts.forEach((a, i) => info(`${i + 1}) ${a.name} ${dim(a.id)}`));
+    const n = await ask('Which account?', '1', { validate: (v) => (accounts[Number(v) - 1] ? null : 'Pick a number from the list.') });
+    accountId = accounts[Number(n) - 1].id;
+  }
+  accountId ||= accounts[0]?.id || null;
+  if (accountId) childEnv.CLOUDFLARE_ACCOUNT_ID = accountId;
+  ok(`Logged in${loginEmail ? ` as ${loginEmail}` : ''}${accountId ? ` ${dim(`(account ${accountId})`)}` : ''}`);
+  if (!/email_sending/.test(who)) warn('Your wrangler login may predate Email Service. If a step fails with an auth error, run `npx wrangler login` again.');
+
+  /* --- 2. Your settings --------------------------------------------------------------------------- */
+  step('Your mailbox');
+  const v = existing.vars || {};
+  const fromEnv = (k, fallback) => (v[k] && !/example\.com|^Your Name$/.test(v[k]) ? v[k] : fallback);
+  const address = (args.address || (await ask('Email address to send and receive as', fromEnv('FROM_EMAIL', ''), {
+    validate: (a) => (EMAIL_RE.test(a) ? null : 'That doesn\'t look like an email address.'),
+  }))).toLowerCase();
+  if (!EMAIL_RE.test(address)) fail(`Invalid address: ${address}`);
+  const domain = address.split('@')[1];
+  const displayName = args['display-name'] || (await ask('Display name on outgoing mail', fromEnv('FROM_NAME', address.split('@')[0])));
+  const existingHost = existing.routes?.find((r) => r.custom_domain)?.pattern;
+  const hostname = (args.hostname || (await ask('Hostname for the web app', existingHost || `mail.${domain}`, {
+    validate: (h) => (HOST_RE.test(h) ? null : 'Use a hostname like mail.example.com.'),
+  }))).toLowerCase();
+  const worker = args.worker || existing.name || 'cloudy-mail';
+  let forwardTo = args['forward-to'] ?? (args.yes ? v.FORWARD_TO || '' : await ask('Also forward incoming mail to (optional, e.g. your Gmail)', v.FORWARD_TO || ''));
+  if (forwardTo === 'none') forwardTo = '';
+  if (forwardTo && !EMAIL_RE.test(forwardTo)) fail(`Invalid forwarding address: ${forwardTo}`);
+  if (forwardTo.toLowerCase() === address) fail('Forwarding to the same address would loop. Pick a different one or leave it empty.');
+
+  const cfg = {
+    worker,
+    compatibilityDate: existing.compatibility_date || '2026-12-01',
+    accountId: existing.account_id || (accounts.length > 1 ? accountId : null),
+    hostname,
+    address,
+    displayName,
+    forwardTo,
+    appName: v.APP_NAME || 'Cloudy Mail',
+    teamDomain: v.ACCESS_TEAM_DOMAIN || '',
+    aud: v.ACCESS_AUD || '',
+    // Already-configured projects keep their resources; fresh ones name them after the Worker.
+    dbName: (existing.d1_databases?.[0]?.database_id && existing.d1_databases[0].database_name) || worker,
+    dbId: existing.d1_databases?.[0]?.database_id || null,
+    bucket: (existing.d1_databases?.[0]?.database_id && existing.r2_buckets?.[0]?.bucket_name) || worker,
+  };
+  ok(`${displayName} <${address}> at https://${hostname} ${dim(`(Worker "${worker}")`)}`);
+
+  /* --- 3. Sending ---------------------------------------------------------------------------------- */
+  step(`Email Sending for ${domain}`);
+  const sending = wrangler(['email', 'sending', 'settings', domain], { allowFail: true });
+  if (sending.ok && /Enabled:\s*true/.test(sending.out)) {
+    ok('Already enabled.');
+  } else {
+    const dmarc = (await dns(`_dmarc.${domain}`, 'TXT'))?.find((t) => /^v=DMARC1/i.test(t));
+    info('Cloudflare adds SPF, DKIM and bounce (MX) records on cf-bounce.' + domain + '.');
+    if (dmarc) info(`Your DMARC record stays as it is: ${dim(dmarc)}`);
+    else warn(`No DMARC record found, so Cloudflare will add "v=DMARC1; p=reject;". Mail from @${domain} that isn't signed by Cloudflare (or another service with DKIM) will then be rejected.`);
+    if (!(await confirm(`Enable Email Sending for ${domain}?`))) fail('Sending is required. Re-run setup when you\'re ready.');
+    wrangler(['email', 'sending', 'enable', domain]);
+    ok('Enabled. DNS usually takes 5–15 minutes; sends fail with E_EMAIL_SENDING_NOT_READY until then.');
+  }
+
+  /* --- 4. Receiving -------------------------------------------------------------------------------- */
+  let receive = !args['skip-receive'];
+  if (receive) {
+    step(`Email Routing for ${domain}`);
+    const routing = wrangler(['email', 'routing', 'settings', domain], { allowFail: true });
+    if (routing.ok && /Enabled:\s*true/.test(routing.out)) {
+      ok('Already enabled.');
+    } else {
+      const mx = (await dns(domain, 'MX')) || [];
+      const foreign = mx.filter((r) => !/\.mx\.cloudflare\.net\.?$/i.test(r));
+      if (foreign.length) {
+        warn(`${domain} currently receives mail elsewhere: ${foreign.join(', ')}`);
+        warn('Enabling Email Routing replaces those MX records, so ALL mail for the domain would come to Cloudflare.');
+        receive = await confirm('Enable Email Routing anyway?', false);
+      } else {
+        receive = await confirm(`Enable Email Routing for ${domain}? (adds Cloudflare MX and SPF records)`);
+      }
+      if (receive) {
+        wrangler(['email', 'routing', 'enable', domain]);
+        ok('Enabled.');
+      } else {
+        warn('Skipping receiving. The app will still send; re-run setup to add receiving later.');
+      }
+    }
+    if (receive && forwardTo) {
+      const list = wrangler(['email', 'routing', 'addresses', 'list'], { allowFail: true }).out;
+      const row = list
+        .split('\n')
+        .map((l) => l.split('│').map((cell) => cell.trim()))
+        .find((cells) => cells[2]?.toLowerCase() === forwardTo.toLowerCase());
+      if (!row) {
+        wrangler(['email', 'routing', 'addresses', 'create', forwardTo]);
+        warn(`Sent a verification email to ${forwardTo}. Click its link; until then, mail is stored but not forwarded.`);
+      } else if (!/^\d{4}-\d\d-\d\d/.test(row[3] || '')) {
+        warn(`${forwardTo} isn't verified yet. Click the link Cloudflare emailed it; until then, mail is stored but not forwarded.`);
+      } else ok(`Forwarding copies to ${forwardTo} (verified).`);
+    }
+  }
+
+  /* --- 5. Storage ---------------------------------------------------------------------------------- */
+  step('Storage (D1 database + R2 bucket)');
+  if (!cfg.dbId) {
+    const dbs = JSON.parse(wrangler(['d1', 'list', '--json']).out.replace(/^[^[]*/, ''));
+    const found = dbs.find((d) => d.name === cfg.dbName);
+    if (found) {
+      cfg.dbId = found.uuid;
+      ok(`Using existing database ${cfg.dbName}.`);
+    } else {
+      const out = wrangler(['d1', 'create', cfg.dbName]).out;
+      cfg.dbId = out.match(/"database_id":\s*"([0-9a-f-]{36})"/)?.[1] || out.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/)?.[1];
+      if (!cfg.dbId) fail('Created the database but could not read its ID. Run `npx wrangler d1 list` and add it to wrangler.jsonc.');
+      ok(`Created database ${cfg.dbName}.`);
+    }
+  } else ok(`Database ${cfg.dbName} is configured.`);
+  const buckets = wrangler(['r2', 'bucket', 'list']).out;
+  if (new RegExp(`^name:\\s+${cfg.bucket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm').test(buckets)) ok(`Using existing bucket ${cfg.bucket}.`);
+  else {
+    wrangler(['r2', 'bucket', 'create', cfg.bucket]);
+    ok(`Created bucket ${cfg.bucket}.`);
+  }
+
+  /* --- 6. Deploy ------------------------------------------------------------------------------------ */
+  step('Deploy');
+  writeFileSync(CONFIG, renderConfig(cfg));
+  ok(`Wrote ${CONFIG}.`);
+  wrangler(['d1', 'migrations', 'apply', 'DB', '--remote'], { interactive: !args.yes });
+  ok('Database schema is up to date.');
+  wrangler(['deploy'], { interactive: true });
+  ok(`Deployed to https://${hostname}`);
+
+  /* --- 7. Route incoming mail to the Worker --------------------------------------------------------- */
+  if (receive) {
+    step(`Route ${address} to the Worker`);
+    const rules = wrangler(['email', 'routing', 'rules', 'list', domain]).out;
+    const block = rules.split(/\n(?=Rule: )/).find((b) => new RegExp(`Matchers:\\s*to:${address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'mi').test(b));
+    const ruleArgs = ['--match-type', 'literal', '--match-field', 'to', '--match-value', address, '--action-type', 'worker', '--action-value', worker];
+    if (!block) {
+      wrangler(['email', 'routing', 'rules', 'create', domain, '--name', `Cloudy Mail: ${address}`, ...ruleArgs]);
+      ok(`Created a rule: ${address} → Worker ${worker}.`);
+    } else {
+      const id = block.match(/Rule:\s*([0-9a-f]+)/)[1];
+      const action = block.match(/Actions:\s*(.+)/)?.[1]?.trim();
+      if (action === `worker:${worker}`) ok('Already routed to the Worker.');
+      else {
+        info(`${address} currently goes to: ${action}`);
+        if (forwardTo) info(`The Worker will store each message and then forward it to ${forwardTo}.`);
+        else warn('No forwarding address is set, so mail will only be in Cloudy Mail.');
+        if (await confirm('Send it to the Worker instead?')) {
+          wrangler(['email', 'routing', 'rules', 'update', domain, id, ...ruleArgs]);
+          ok(`Updated: ${address} → Worker ${worker}.`);
+        } else warn('Left the rule unchanged. Incoming mail won\'t reach Cloudy Mail.');
+      }
+    }
+  }
+
+  /* --- 8. Cloudflare Access ------------------------------------------------------------------------- */
+  step('Lock it down with Cloudflare Access');
+  const accessReady = cfg.aud && cfg.teamDomain && !args['access-aud'];
+  if (accessReady) {
+    ok(`Already configured ${dim(`(${cfg.teamDomain})`)}.`);
+  } else {
+    if (!args['access-aud']) {
+      const dash = accountId
+        ? `https://dash.cloudflare.com/${accountId}/one/access-controls/apps/self-hosted/add`
+        : 'https://dash.cloudflare.com → Zero Trust → Access controls → Applications → Add an application → Self-hosted';
+      info('Wrangler can\'t create Access applications, so this one step is in the dashboard:');
+      info(`  1. Open ${bold(dash)}`);
+      info(`  2. Public hostname: ${bold(hostname)}`);
+      info(`  3. Policy: Allow → Include → Emails → ${bold(loginEmail || 'your email')}`);
+      info(`  4. Save, then copy the ${bold('Application Audience (AUD) Tag')} (Additional settings).`);
+      info(dim('     First time in Zero Trust? It asks you to pick a team name and the free plan first.'));
+    }
+    cfg.aud = args['access-aud'] || (await ask('Paste the AUD tag', '', { validate: (a) => (/^[0-9a-f]{64}$/.test(a) ? null : 'The AUD tag is 64 hex characters.') }));
+    cfg.teamDomain = (args['access-team-domain'] || cfg.teamDomain || (await detectTeamDomain(hostname)) || (await ask('Access team domain', '', {
+      validate: (t) => (/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(t) ? null : 'Expected https://<team>.cloudflareaccess.com'),
+    }))).replace(/\/+$/, '');
+    ok(`Team domain: ${cfg.teamDomain}`);
+    writeFileSync(CONFIG, renderConfig(cfg));
+    wrangler(['deploy'], { interactive: true });
+    ok('Redeployed with Access enabled.');
+  }
+
+  /* --- Done ---------------------------------------------------------------------------------------- */
+  const check = (await waitForDns(hostname, 6)) ? await fetch(`https://${hostname}/`, { redirect: 'manual' }).catch(() => null) : null;
+  const guarded = check && check.status >= 300 && check.status < 400 && /cloudflareaccess\.com/.test(check.headers.get('location') || '');
+  console.log(`\n${green(bold('Done.'))} Open ${bold(`https://${hostname}`)} and sign in with ${loginEmail || 'your Access login'}.`);
+  if (check && !guarded) warn(`https://${hostname} answered without an Access redirect (HTTP ${check.status}). Check the Access application's hostname.`);
+  if (!check) info(dim('(The hostname isn\'t reachable from here yet. New custom domains can take a minute or two.)'));
+  console.log(dim('Re-run `npm run setup` any time; it only changes what\'s missing.'));
+}
+
+/**
+ * Waits until public DNS (over HTTPS) has the hostname. Looking a brand-new name up through the system
+ * resolver too early makes it cache "doesn't exist" for up to the zone's negative TTL (often 30 minutes).
+ */
+async function waitForDns(hostname, tries = 24) {
+  for (let i = 0; i < tries; i++) {
+    const a = await fetch(`https://cloudflare-dns.com/dns-query?name=${hostname}&type=A`, { headers: { accept: 'application/dns-json' } })
+      .then((r) => r.json())
+      .catch(() => null);
+    if (a?.Answer?.length) return true;
+    await new Promise((res) => setTimeout(res, 5000));
+  }
+  return false;
+}
+
+/** Access redirects unauthenticated visitors to <team>.cloudflareaccess.com, which reveals the team domain. */
+async function detectTeamDomain(hostname) {
+  if (!(await waitForDns(hostname))) return null;
+  for (let i = 0; i < 6; i++) {
+    try {
+      const r = await fetch(`https://${hostname}/`, { redirect: 'manual' });
+      const loc = r.headers.get('location') || '';
+      const m = loc.match(/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com/);
+      if (m) return m[0];
+    } catch {}
+    await new Promise((res) => setTimeout(res, 5000));
+  }
+  return null;
+}
+
+main()
+  .catch((err) => fail(err?.stack || String(err)))
+  .finally(() => rl?.close());
