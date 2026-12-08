@@ -50,7 +50,9 @@ The setup script asks four questions:
 3. The hostname for the app, e.g. `mail.example.com`.
 4. An optional address to forward copies to.
 
-Then it takes care of these steps:
+It writes your answers to `wrangler.local.jsonc`, which is gitignored, so your address, hostname and
+database id stay out of the repo and `git pull` never conflicts. The forwarding address is stored as
+a Worker secret, not in any file. Then it takes care of these steps:
 
 | Step | How |
 |---|---|
@@ -59,6 +61,7 @@ Then it takes care of these steps:
 | Turn on **Email Routing** for your domain | `wrangler email routing enable` |
 | Create the **D1 database** and **R2 bucket**, and apply the schema | `wrangler d1` / `wrangler r2` |
 | Deploy the Worker to your hostname | `wrangler deploy` |
+| Store the forwarding address | `wrangler secret put FORWARD_TO` |
 | Route your address to the Worker | `wrangler email routing rules` |
 | Protect the app with **Cloudflare Access** | You create the app in the dashboard and paste its AUD tag. The script detects the team domain and redeploys. |
 
@@ -87,6 +90,11 @@ The button forks this repo, then creates and deploys the Worker, database and bu
 and run `npm install && npm run setup` to finish the email and Access steps. Until Access is set up,
 the app shows an "almost ready" page and refuses every request.
 
+The button also sets up Workers Builds, which deploys each push with the tracked `wrangler.jsonc`. If
+you'd rather it used your settings, commit `wrangler.local.jsonc` to your fork (keep the fork private)
+and set the build's deploy command to `npm run deploy`. Otherwise deploy from your machine with
+`npm run deploy`.
+
 ### Doing the Access step by hand
 
 1. In the Cloudflare dashboard, go to **Zero Trust → Access controls → Applications → Add an
@@ -96,20 +104,32 @@ the app shows an "almost ready" page and refuses every request.
 4. Copy the **Application Audience (AUD) Tag**. It's on the application, under Additional settings.
 
 Then set `ACCESS_TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`) and `ACCESS_AUD` in
-`wrangler.jsonc` and run `npm run deploy`. Or give the tag to `npm run setup -- --access-aud <aud>`.
+`wrangler.local.jsonc` and run `npm run deploy`. Or give the tag to `npm run setup -- --access-aud <aud>`.
 
 ## Configuration
 
-These live in `wrangler.jsonc` under `vars`:
+Your install's settings live in `wrangler.local.jsonc` under `vars`. `npm run setup` writes it, and
+it's gitignored. The tracked `wrangler.jsonc` is only the template. The npm scripts (`dev`, `deploy`,
+`db:migrate`) use the local file when it exists, and `npm run wrangler -- <command>` runs any other
+wrangler command against it.
 
 | Variable | Meaning |
 |---|---|
 | `FROM_EMAIL` | The address you send and receive as |
 | `FROM_NAME` | Display name on outgoing mail |
-| `FORWARD_TO` | Optional. Forward every incoming message here as well. Must be a verified Email Routing destination. |
 | `APP_NAME` | Name shown in the header and tab |
 | `ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com` |
 | `ACCESS_AUD` | The Access application's AUD tag. The app stays locked until it and the team domain are set. |
+
+One setting is a Worker secret instead, so it never lands in a file:
+
+| Secret | Meaning |
+|---|---|
+| `FORWARD_TO` | Optional. Forward every incoming message here as well. Must be a verified Email Routing destination. Set it with `npm run setup -- --forward-to <address>` or `npm run wrangler -- secret put FORWARD_TO`. `--forward-to none` removes it. |
+
+**Upgrading from an older install** that kept its settings in `wrangler.jsonc`: run `npm run setup`
+once. It copies your settings into `wrangler.local.jsonc` and moves `FORWARD_TO` to a secret. Then
+restore the template with `git checkout wrangler.jsonc`.
 
 ## How it works
 

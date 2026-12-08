@@ -10,11 +10,12 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy && npm run db:migrate",
-    "db:migrate": "wrangler d1 migrations apply DB --remote",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "check": "node --check src/index.js && node --check public/app.js && node --check scripts/setup.mjs"
+    "dev": "node scripts/wrangler.mjs dev",
+    "deploy": "node scripts/wrangler.mjs deploy && npm run db:migrate",
+    "db:migrate": "node scripts/wrangler.mjs d1 migrations apply DB --remote",
+    "db:migrate:local": "node scripts/wrangler.mjs d1 migrations apply DB --local",
+    "check": "node --check src/index.js && node --check public/app.js && node --check scripts/setup.mjs && node --check scripts/wrangler.mjs",
+    "wrangler": "node scripts/wrangler.mjs"
   },
   "dependencies": {
     "marked": "^18.4.0",
@@ -30,9 +31,6 @@
       },
       "FROM_NAME": {
         "description": "Display name on outgoing mail."
-      },
-      "FORWARD_TO": {
-        "description": "Optional. Also forward every incoming message to this address. It must be a **verified** Email Routing destination address."
       },
       "APP_NAME": {
         "description": "Shown in the app header and browser tab."
