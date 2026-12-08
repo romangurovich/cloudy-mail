@@ -1,3 +1,8 @@
+// The template. `npm run setup` writes your install's settings to wrangler.local.jsonc (gitignored)
+// and the npm scripts use that file when it exists, so this one stays as it is.
+//
+// To also forward incoming mail somewhere, set the FORWARD_TO secret (setup does this for you):
+//   npx wrangler secret put FORWARD_TO
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "cloudy-mail",
@@ -23,8 +28,6 @@
     "FROM_EMAIL": "you@example.com",
     // Display name on outgoing mail.
     "FROM_NAME": "Your Name",
-    // Optional: also forward every incoming message here (a verified Email Routing destination).
-    "FORWARD_TO": "",
     // Shown in the app header and browser tab.
     "APP_NAME": "Cloudy Mail",
     // Cloudflare Access: your team domain (https://<team>.cloudflareaccess.com) and the

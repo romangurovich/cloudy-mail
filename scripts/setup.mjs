@@ -5,9 +5,12 @@
 //   npm run setup -- --help             all flags (for scripted / repeat runs)
 //
 // Safe to re-run: every step checks the current state first and only changes what's missing.
+//
+// Your install's settings go in wrangler.local.jsonc (gitignored), so the tracked wrangler.jsonc stays
+// the template and `git pull` keeps working. The forwarding address is a Worker secret, never a file.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout, argv, env as processEnv, exit } from 'node:process';
 
@@ -18,7 +21,7 @@ const FLAGS = {
   address: 'Address to send and receive as, e.g. you@example.com',
   'display-name': 'Display name on outgoing mail',
   hostname: 'Where the app is served, e.g. mail.example.com',
-  'forward-to': 'Also forward incoming mail here ("none" to disable)',
+  'forward-to': 'Also forward incoming mail here ("none" to stop; omit to keep the current setting)',
   worker: 'Worker name (default: from wrangler.jsonc)',
   'access-aud': 'AUD tag of the Access application protecting the hostname',
   'access-team-domain': 'Access team domain, e.g. https://yourteam.cloudflareaccess.com (detected if omitted)',
@@ -87,12 +90,17 @@ async function confirm(question, def = true) {
 const childEnv = { ...processEnv };
 const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
-/** Runs wrangler and returns its output. `interactive` streams to the terminal instead. */
-function wrangler(argList, { interactive = false, allowFail = false } = {}) {
-  const r = spawnSync('npx', ['--no-install', 'wrangler', ...argList], {
+/**
+ * Runs wrangler and returns its output. `interactive` streams to the terminal instead. `config` points
+ * it at this install's wrangler.local.jsonc (for commands about the Worker itself). `input` is piped
+ * to stdin, e.g. a secret's value, so it never appears in the command line or the shell history.
+ */
+function wrangler(argList, { interactive = false, allowFail = false, config = false, input } = {}) {
+  const r = spawnSync('npx', ['--no-install', 'wrangler', ...argList, ...(config ? ['--config', CONFIG] : [])], {
     env: childEnv,
     encoding: 'utf8',
-    stdio: interactive ? 'inherit' : ['ignore', 'pipe', 'pipe'],
+    input,
+    stdio: interactive ? 'inherit' : [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     shell: process.platform === 'win32',
   });
   const out = interactive ? '' : strip(`${r.stdout || ''}${r.stderr || ''}`);
@@ -106,7 +114,9 @@ function wrangler(argList, { interactive = false, allowFail = false } = {}) {
 /* ------------------------------------------------------------------------------------------------ */
 /* wrangler.jsonc                                                                                   */
 
-const CONFIG = 'wrangler.jsonc';
+/** The tracked template (also what the Deploy button uses) and this install's own copy. */
+const TEMPLATE = 'wrangler.jsonc';
+const CONFIG = 'wrangler.local.jsonc';
 
 function parseJsonc(text) {
   let out = '';
@@ -132,7 +142,9 @@ function parseJsonc(text) {
 
 function renderConfig(cfg) {
   const j = (v) => JSON.stringify(v);
-  return `{
+  return `// This install's config, written by \`npm run setup\` and gitignored. The tracked wrangler.jsonc
+// is the template. The forwarding address (FORWARD_TO) is a Worker secret, not a var.
+{
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": ${j(cfg.worker)},
   "main": "src/index.js",
@@ -159,7 +171,6 @@ ${cfg.accountId ? `  "account_id": ${j(cfg.accountId)},\n` : ''}
   "vars": {
     "FROM_EMAIL": ${j(cfg.address)},
     "FROM_NAME": ${j(cfg.displayName)},
-    "FORWARD_TO": ${j(cfg.forwardTo)},
     "APP_NAME": ${j(cfg.appName)},
     "ACCESS_TEAM_DOMAIN": ${j(cfg.teamDomain)},
     "ACCESS_AUD": ${j(cfg.aud)}
@@ -205,7 +216,8 @@ async function main() {
   }
   const loginEmail = who.match(/associated with the email (\S+?)\.?$/m)?.[1] || null;
   const accounts = [...who.matchAll(/│\s*(.+?)\s*│\s*([0-9a-f]{32})\s*│/g)].map((m) => ({ name: m[1], id: m[2] }));
-  const existing = parseJsonc(readFileSync(CONFIG, 'utf8'));
+  // An install from before wrangler.local.jsonc kept its settings in wrangler.jsonc; start from those.
+  const existing = parseJsonc(readFileSync(existsSync(CONFIG) ? CONFIG : TEMPLATE, 'utf8'));
   let accountId = processEnv.CLOUDFLARE_ACCOUNT_ID || existing.account_id || null;
   if (!accountId && accounts.length > 1) {
     accounts.forEach((a, i) => info(`${i + 1}) ${a.name} ${dim(a.id)}`));
@@ -232,10 +244,15 @@ async function main() {
     validate: (h) => (HOST_RE.test(h) ? null : 'Use a hostname like mail.example.com.'),
   }))).toLowerCase();
   const worker = args.worker || existing.name || 'cloudy-mail';
-  let forwardTo = args['forward-to'] ?? (args.yes ? v.FORWARD_TO || '' : await ask('Also forward incoming mail to (optional, e.g. your Gmail)', v.FORWARD_TO || ''));
+  // undefined = leave forwarding as it is; '' = stop forwarding; an address = forward there.
+  // A FORWARD_TO var from an older install moves to a secret.
+  let forwardTo = args['forward-to'] ?? (v.FORWARD_TO || undefined);
+  if (forwardTo === undefined && !args.yes) {
+    forwardTo = (await ask('Also forward incoming mail to (optional, e.g. your Gmail; Enter keeps the current setting, "none" stops it)', '')) || undefined;
+  }
   if (forwardTo === 'none') forwardTo = '';
   if (forwardTo && !EMAIL_RE.test(forwardTo)) fail(`Invalid forwarding address: ${forwardTo}`);
-  if (forwardTo.toLowerCase() === address) fail('Forwarding to the same address would loop. Pick a different one or leave it empty.');
+  if (forwardTo && forwardTo.toLowerCase() === address) fail('Forwarding to the same address would loop. Pick a different one or leave it empty.');
 
   const cfg = {
     worker,
@@ -244,7 +261,6 @@ async function main() {
     hostname,
     address,
     displayName,
-    forwardTo,
     appName: v.APP_NAME || 'Cloudy Mail',
     teamDomain: v.ACCESS_TEAM_DOMAIN || '',
     aud: v.ACCESS_AUD || '',
@@ -335,10 +351,24 @@ async function main() {
   step('Deploy');
   writeFileSync(CONFIG, renderConfig(cfg));
   ok(`Wrote ${CONFIG}.`);
-  wrangler(['d1', 'migrations', 'apply', 'DB', '--remote'], { interactive: !args.yes });
+  wrangler(['d1', 'migrations', 'apply', 'DB', '--remote'], { interactive: !args.yes, config: true });
   ok('Database schema is up to date.');
-  wrangler(['deploy'], { interactive: true });
+  wrangler(['deploy'], { interactive: true, config: true });
   ok(`Deployed to https://${hostname}`);
+
+  // After the deploy: a secret can't share its name with a var, and an older install's FORWARD_TO var
+  // is only gone once the new config is deployed.
+  const secrets = wrangler(['secret', 'list', '--format', 'json'], { allowFail: true, config: true });
+  const hasForward = secrets.ok && /"name":\s*"FORWARD_TO"/.test(secrets.out);
+  if (forwardTo) {
+    wrangler(['secret', 'put', 'FORWARD_TO'], { config: true, input: forwardTo });
+    ok(`Forwarding to ${forwardTo} ${dim('(stored as the FORWARD_TO secret)')}.`);
+  } else if (forwardTo === '' && hasForward) {
+    wrangler(['secret', 'delete', 'FORWARD_TO'], { config: true, input: 'y\n' });
+    ok('Stopped forwarding.');
+  } else if (forwardTo === undefined && hasForward) {
+    ok('Forwarding is unchanged.');
+  }
 
   /* --- 7. Route incoming mail to the Worker --------------------------------------------------------- */
   if (receive) {
@@ -356,7 +386,7 @@ async function main() {
       else {
         info(`${address} currently goes to: ${action}`);
         if (forwardTo) info(`The Worker will store each message and then forward it to ${forwardTo}.`);
-        else warn('No forwarding address is set, so mail will only be in Cloudy Mail.');
+        else if (forwardTo === '') warn('No forwarding address is set, so mail will only be in Cloudy Mail.');
         if (await confirm('Send it to the Worker instead?')) {
           wrangler(['email', 'routing', 'rules', 'update', domain, id, ...ruleArgs]);
           ok(`Updated: ${address} → Worker ${worker}.`);
@@ -388,7 +418,7 @@ async function main() {
     }))).replace(/\/+$/, '');
     ok(`Team domain: ${cfg.teamDomain}`);
     writeFileSync(CONFIG, renderConfig(cfg));
-    wrangler(['deploy'], { interactive: true });
+    wrangler(['deploy'], { interactive: true, config: true });
     ok('Redeployed with Access enabled.');
   }
 
