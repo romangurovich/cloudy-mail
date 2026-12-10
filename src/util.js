@@ -53,16 +53,23 @@ export function parseRefs(value) {
     .filter(Boolean);
 }
 
+/** List preview of a plain-text body: its own words, without the mail it quotes. */
 export function snippetOf(text) {
   return String(text || '')
     .replace(/^>.*$/gm, '')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/(\*\*|__|~~|`)/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 200);
+}
+
+/** The same for mail written in the composer, without the markdown syntax. */
+export function markdownSnippet(markdown) {
+  return snippetOf(
+    String(markdown || '')
+      .replace(/^#{1,6}\s+/gm, '')
+      .replace(/\\([!-/:-@[-`{-~])|!\[[^\]]*\]\([^)]*\)|\[([^\]]+)\]\([^)]+\)|\*\*|__|~~|`/g, (m, escaped, label) => escaped || label || '')
+      .replace(/&lt;/g, '<'),
+  );
 }
 
 export function htmlToText(html) {
