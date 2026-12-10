@@ -1,0 +1,64 @@
+# Checks every pull request, and deploys main after each merge.
+#
+# Deploying is off until the repository variable DEPLOY_ON_MERGE is "true", so forks only run the
+# checks. See "Deploying on merge" in the README for the secrets it needs.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      # Bundles the Worker with the template config, which catches broken imports. Uploads nothing.
+      - run: npm run wrangler -- deploy --dry-run
+
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ON_MERGE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One deploy at a time, and never stop one halfway.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Deploy the Worker and apply migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_LOCAL_CONFIG: ${{ secrets.WRANGLER_LOCAL_CONFIG }}
+          # Wrangler normally lists the Worker's settings (address, Access details), and a public
+          # repository's logs are public. Errors still show.
+          WRANGLER_LOG: error
+        run: |
+          # Without its own config this would deploy the template as a second, unconfigured Worker.
+          : "${WRANGLER_LOCAL_CONFIG:?Add the WRANGLER_LOCAL_CONFIG secret (see the README)}"
+          : "${CLOUDFLARE_API_TOKEN:?Add the CLOUDFLARE_API_TOKEN secret (see the README)}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Add the CLOUDFLARE_ACCOUNT_ID secret (see the README)}"
+          printf '%s\n' "$WRANGLER_LOCAL_CONFIG" > wrangler.local.jsonc
+          npm run deploy
+          echo "Deployed $GITHUB_SHA"
