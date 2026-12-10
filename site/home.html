@@ -1,0 +1,122 @@
+<main id="main">
+<div class="hero wrap">
+<h1>A mailbox of your own, with no mail server to run</h1>
+<p>Cloudy Mail is an open-source mail client for an address on your domain. It sends, receives and stores mail in your own Cloudflare account.</p>
+<p class="actions"><a class="btn solid" href="#start">Get started</a><a class="btn" href="{{repo}}">View the code</a></p>
+</div>
+
+<section class="wrap composer-wrap" aria-labelledby="demo-title">
+<h2 id="demo-title" class="hidden">Try the composer</h2>
+<div class="composer" data-view="html">
+<dl class="fields">
+<div><dt>From</dt><dd>Ada Lovelace &lt;ada@example.com&gt;</dd></div>
+<div><dt>To</dt><dd>grace@example.org</dd></div>
+<div><dt>Subject</dt><dd>Re: Compiler notes for Thursday</dd></div>
+</dl>
+<div class="bar">
+<label for="demo-source">You write Markdown</label>
+<div><span>Grace receives</span>
+<div class="views" role="group" aria-label="Show" hidden><button type="button" data-view="write">Markdown</button><button type="button" data-view="html">HTML</button><button type="button" data-view="text">Plain text</button></div></div>
+</div>
+<div class="panes">
+<textarea id="demo-source" spellcheck="false" autocomplete="off">{{demo.markdown}}</textarea>
+<iframe title="The message as HTML" sandbox srcdoc="{{demo.html}}"></iframe>
+<pre class="plain" tabindex="0" aria-label="The message as plain text">{{demo.text}}</pre>
+</div>
+</div>
+<p class="note">Edit the message. This is the app's own renderer, running in your browser, and nothing you type leaves this page. Every message goes out with both parts.</p>
+</section>
+</div>
+
+<section class="wrap block" aria-labelledby="inbox">
+<h2 id="inbox">Everything you expect from a mailbox</h2>
+<picture>
+<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="/assets/shots/phone-dark.webp" width="780" height="1120">
+<source media="(max-width: 600px)" srcset="/assets/shots/phone-light.webp" width="780" height="1120">
+<source media="(prefers-color-scheme: dark)" srcset="/assets/shots/inbox-dark.webp">
+<img class="shot" src="/assets/shots/inbox-light.webp" width="2480" height="1360" loading="lazy" alt="Cloudy Mail with an inbox of five conversations. Folders are on the left, and a three-message conversation with Grace Hopper is open.">
+</picture>
+<ul class="features">
+<li><h3>Real conversations</h3><p>Messages are grouped by their mail headers, so your replies thread correctly in other people's mail apps too.</p></li>
+<li><h3>Attachments and images</h3><p>Pick files or drop them in. Pasted images go inline in the message, and forwarding keeps the original's attachments.</p></li>
+<li><h3>Keyboard shortcuts</h3><p><kbd>c</kbd> composes, <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>r</kbd> replies, <kbd>e</kbd> archives and <kbd>/</kbd> searches. <a href="/docs/using/#keyboard-shortcuts">See them all</a></p></li>
+<li><h3>Drafts that save themselves</h3><p>Every edit is saved as you type. If a message can't be sent, it stays in Drafts with the reason.</p></li>
+<li><h3>Search and bulk actions</h3><p>Search people, subjects and message text. Archive or trash a batch at once, and undo it if you change your mind.</p></li>
+<li><h3>Works on your phone</h3><p>It's a web page that shows one pane at a time on a small screen, and follows your light or dark setting.</p></li>
+</ul>
+</section>
+
+<section class="wrap block split" aria-labelledby="private">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="/assets/shots/blocked-dark.webp">
+<img class="shot" src="/assets/shots/blocked-light.webp" width="928" height="702" loading="lazy" alt="A newsletter open in Cloudy Mail. A notice reads: Remote images are hidden to protect your privacy. Show images.">
+</picture>
+<div>
+<h2 id="private">Senders can't run code or see when you open mail</h2>
+<p>Each message opens in a sandboxed frame with scripts turned off. Remote images, including tracking pixels, stay blocked until you choose to show them.</p>
+<p>The app itself sits behind Cloudflare Access. The Worker also checks the Access token on every request, and refuses everyone until Access is set up.</p>
+<p><a href="/docs/security/">Read the security notes</a></p>
+</div>
+</section>
+
+<section class="tint" aria-labelledby="route">
+<div class="wrap block">
+<h2 id="route">How a message travels</h2>
+<p class="intro">One Worker does all the work. You can keep using Gmail or another inbox alongside it, because every incoming message can be forwarded there as well.</p>
+{{routes}}
+<p><a href="/docs/how-it-works/">How it works in detail</a></p>
+</div>
+</section>
+
+<section class="wrap block cost" aria-labelledby="cost">
+<div class="stamp-wrap" aria-hidden="true"><div class="stamp"><div><b>$5</b><span>a month</span></div></div></div>
+<div>
+<h2 id="cost">$5 a month, paid to Cloudflare</h2>
+<p>Cloudy Mail is free. The $5 is the Workers Paid plan, which you need in order to send to any address. Your domain's registration is separate.</p>
+<div class="table"><table>
+<thead><tr><th scope="col">What</th><th scope="col">Included</th><th scope="col">After that</th></tr></thead>
+<tbody>
+<tr><th scope="row">Sending</th><td>3,000 emails a month</td><td>$0.35 per 1,000</td></tr>
+<tr><th scope="row">Receiving</th><td>Unlimited</td><td></td></tr>
+<tr><th scope="row">Message text (D1)</th><td>5 GB</td><td>$0.75 per GB a month</td></tr>
+<tr><th scope="row">Files (R2)</th><td>10 GB</td><td>About $0.02 per GB a month</td></tr>
+</tbody>
+</table></div>
+<p class="small">Cloudflare's prices, checked in December 2026. On the free plan you can still receive mail, but only send to addresses you've verified. <a href="/docs/limits/">Limits and cost</a></p>
+</div>
+</section>
+
+<section class="wrap block fit" aria-labelledby="fit">
+<h2 id="fit">Is it for you?</h2>
+<div>
+<h3>It suits you if</h3>
+<ul>
+<li>you own a domain and its DNS is on Cloudflare, or could be</li>
+<li>you want one address there, with the mail in an account you control</li>
+<li>you're comfortable running a few commands in a terminal</li>
+</ul>
+</div>
+<div>
+<h3>Look elsewhere if</h3>
+<ul>
+<li>several people need separate mailboxes: each install has one address, and everyone you let in sees the same mail</li>
+<li>you want to read mail in Apple Mail, Outlook or another app: there's no IMAP, only the web app</li>
+<li>you need a calendar, a spam folder or a way to import old mail</li>
+</ul>
+</div>
+</section>
+
+<section class="start sky" aria-labelledby="start">
+<div class="wrap">
+<div>
+<h2 id="start">Set it up from your terminal</h2>
+<p>The setup script asks four questions, then connects sending, receiving, storage and your hostname. It stops to ask before it changes where your domain's mail goes. You do one step by hand: creating the Access application.</p>
+<p class="actions"><a class="btn solid" href="/docs/setup/">Read the setup guide</a></p>
+</div>
+<div>
+{{install}}
+<p>Rather start in the browser? <a href="{{deploy}}">Deploy to Cloudflare</a> copies the repository and creates the Worker, database and bucket. You still <a href="/docs/deploy-button/">finish with the setup script</a>.</p>
+</div>
+</div>
+</section>
+</main>

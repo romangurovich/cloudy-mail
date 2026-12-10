@@ -15,7 +15,10 @@
     "db:migrate": "node scripts/wrangler.mjs d1 migrations apply DB --remote",
     "db:migrate:local": "node scripts/wrangler.mjs d1 migrations apply DB --local",
     "check": "node --check src/index.js && node --check public/app.js && node --check scripts/setup.mjs && node --check scripts/wrangler.mjs",
-    "wrangler": "node scripts/wrangler.mjs"
+    "wrangler": "node scripts/wrangler.mjs",
+    "site:build": "node site/build.mjs",
+    "site:dev": "npm run site:build && wrangler dev --config site/wrangler.jsonc",
+    "site:deploy": "npm run site:build && wrangler deploy --config site/wrangler.jsonc"
   },
   "dependencies": {
     "marked": "^18.4.0",

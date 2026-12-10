@@ -5,6 +5,9 @@ It sends through [Email Service](https://developers.cloudflare.com/email-service
 Email Routing, stores everything in D1 and R2, and sits behind Cloudflare Access. There are no
 servers to run and no third-party mail provider.
 
+**[cloudy-mail.dev](https://cloudy-mail.dev)** has a tour and the [full documentation](https://cloudy-mail.dev/docs/).
+This README covers the essentials.
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/romangurovich/cloudy-mail)
 
 ![Inbox](docs/inbox.jpg)
@@ -177,6 +180,7 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
 | `migrations/` | D1 schema |
 | `scripts/setup.mjs` | The setup script, with no dependencies beyond wrangler |
 | `.github/workflows/ci.yml` | Checks pull requests and, once turned on, deploys `main` |
+| `site/` | The website at cloudy-mail.dev, deployed separately ([details](site/README.md)) |
 
 **Security notes**
 - All mail content is treated as untrusted. HTML bodies render in `sandbox` iframes without
@@ -217,10 +221,10 @@ These come from Cloudflare Email Service, which is in beta, so they may change:
 ## Uninstall
 
 1. Point your address's Email Routing rule back to an email destination, or delete the rule.
-2. Delete the Worker: `npx wrangler delete`.
-3. Delete the database and bucket: `npx wrangler d1 delete <name>` and
-   `npx wrangler r2 bucket delete <name>`.
-4. Delete the Access application.
+2. Delete the Worker: `npm run wrangler -- delete`.
+3. Delete the database: `npm run wrangler -- d1 delete <name>`.
+4. Empty the bucket in the dashboard, then delete it: `npm run wrangler -- r2 bucket delete <name>`.
+5. Delete the Access application.
 
 ## License
 

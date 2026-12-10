@@ -1,0 +1,77 @@
+---
+title: Set up Cloudy Mail
+nav: Setup
+description: One script connects sending, receiving, storage and your hostname. You can run it again at any time.
+---
+Check that you have [what you need](/docs/#what-you-need), then run:
+
+{{install}}
+
+## What it asks
+
+1. The address to send and receive as, such as `you@example.com`.
+2. Your display name on outgoing mail.
+3. The hostname for the app, such as `mail.example.com`.
+4. An address to forward copies of incoming mail to. This is optional.
+
+If your Cloudflare login has more than one account, it also asks which one to use.
+
+Your answers go in `wrangler.local.jsonc`. Git ignores that file, so your address, hostname and database id stay out of the repository and `git pull` never conflicts. The forwarding address is stored as a Worker secret, not in a file.
+
+## What it does
+
+| Step | With |
+|---|---|
+| Logs in to Cloudflare | `wrangler login` |
+| Turns on Email Sending for your domain, which adds SPF, DKIM and bounce records | `wrangler email sending enable` |
+| Turns on Email Routing for your domain, which adds MX and SPF records | `wrangler email routing enable` |
+| Creates the D1 database and the R2 bucket | `wrangler d1`, `wrangler r2` |
+| Applies the database schema and deploys the Worker to your hostname | `wrangler deploy` |
+| Stores the forwarding address, if you gave one | `wrangler secret put FORWARD_TO` |
+| Routes your address to the Worker | `wrangler email routing rules` |
+| Connects Cloudflare Access | You [create the application](/docs/access/) and paste its AUD tag. The script finds your team domain and deploys again. |
+
+New sending records usually take 5 to 15 minutes to work. Until then, sending fails with `E_EMAIL_SENDING_NOT_READY`.
+
+If you set a forwarding address that Cloudflare hasn't verified yet, it emails that address a link. Mail is stored but not forwarded until you click it.
+
+## When it stops to ask
+
+- **Your domain receives mail somewhere else.** The script lists the current MX records and warns that Email Routing would replace them. The default answer is no.
+- **Your domain has no DMARC record.** Cloudflare will add one with `p=reject`. Mail from your domain that isn't signed by Cloudflare, or by another service with DKIM, will then be rejected.
+- **Your address already has a routing rule.** The script shows where mail goes today before it switches the rule to the Worker.
+
+## Flags
+
+Pass flags after `--`, for example `npm run setup -- --help`.
+
+| Flag | Meaning |
+|---|---|
+| `--address` | The address to send and receive as |
+| `--display-name` | Display name on outgoing mail |
+| `--hostname` | Where the app is served |
+| `--forward-to` | Also forward incoming mail here. `none` stops forwarding. Leave it out to keep the current setting. |
+| `--worker` | Name of the Worker. A new install's database and bucket get the same name. The default is `cloudy-mail`. |
+| `--access-aud` | AUD tag of the Access application |
+| `--access-team-domain` | Access team domain. Detected if you leave it out. |
+| `--skip-receive` | Send only, and leave Email Routing alone |
+| `--yes` | Accept the defaults and confirm every step without asking |
+
+For a run with no questions, give it everything:
+
+```bash
+npm run setup -- --yes --address you@example.com --display-name "Your Name" \
+  --hostname mail.example.com --forward-to you@gmail.com --access-aud <aud>
+```
+
+> **`--yes` also agrees to the warnings.** If your domain receives mail somewhere else, it switches the MX records without asking. Add `--skip-receive` to prevent that.
+
+## Running it again
+
+Each run checks what's already in place and only changes what's missing, so you can run it again after an error or to change an answer. Press Enter to keep an answer as it is. To change only the forwarding address, pass that flag and press Enter for the rest:
+
+```bash
+npm run setup -- --forward-to new@example.net
+```
+
+If a step fails with an authentication error, your wrangler login may be older than Email Service. Run `npx wrangler login` and try again.

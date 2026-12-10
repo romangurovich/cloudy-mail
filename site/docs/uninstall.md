@@ -1,0 +1,30 @@
+---
+title: Uninstalling
+description: Send your mail somewhere else first, then remove the Worker and its storage.
+---
+> Deleting the database and the bucket deletes your mail. The bucket holds the original `.eml` file of every message you received, so download anything you want to keep first.
+
+1. **Send your mail somewhere else.** In the Cloudflare dashboard, open your domain's Email Routing rules. Point your address's rule at another email address, or delete the rule.
+2. **Delete the Worker.**
+
+    ```bash
+    npm run wrangler -- delete
+    ```
+
+3. **Delete the database.** Its name is in `wrangler.local.jsonc`, under `d1_databases`.
+
+    ```bash
+    npm run wrangler -- d1 delete <name>
+    ```
+
+4. **Empty the bucket, then delete it.** Cloudflare only deletes empty buckets. Open the bucket in the dashboard and choose **Empty** in its settings. Then run:
+
+    ```bash
+    npm run wrangler -- r2 bucket delete <name>
+    ```
+
+5. **Delete the Access application** in Zero Trust, under **Access controls → Applications**.
+
+If you turned on [deploying on merge](/docs/deploy-on-merge/), turn it off before you start, or the next push creates the Worker again. Delete its API token too.
+
+Email Sending and Email Routing stay on for your domain. Turn them off in the dashboard if nothing else uses them, and check your DMARC record if setup added one.

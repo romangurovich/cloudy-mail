@@ -1,0 +1,17 @@
+// The website at cloudy-mail.dev: static files only, in a Worker of its own. It shares nothing with the
+// mailbox Worker, whose config is ../wrangler.jsonc.
+//
+// Always pass this file with --config (the site:* npm scripts do). The domain isn't listed here on
+// purpose: it's attached once, by hand, so the token that deploys the site needs no access to the zone.
+// See site/README.md.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "cloudy-mail-site",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  },
+  "workers_dev": false,
+  "preview_urls": false
+}

@@ -2,12 +2,18 @@
 #
 # Deploying is off until the repository variable DEPLOY_ON_MERGE is "true", so forks only run the
 # checks. See "Deploying on merge" in the README for the secrets it needs.
+#
+# The website has its own workflow, site.yml. A push that only changes the site doesn't run this one, so
+# it doesn't redeploy the mailbox.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+    paths-ignore:
+      - 'site/**'
+      - '.github/workflows/site.yml'
 
 permissions:
   contents: read

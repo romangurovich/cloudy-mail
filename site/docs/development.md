@@ -1,0 +1,74 @@
+---
+title: Local development
+description: Run the mailbox on your computer, with nothing sent and no Cloudflare account needed.
+---
+## Run the app
+
+Turn off sign-in for local use. Never set this on a deployed Worker:
+
+```bash
+echo 'DEV_BYPASS_AUTH=true' > .dev.vars
+```
+
+Create the local database:
+
+```bash
+npm run db:migrate:local
+```
+
+Start the app, then open `http://localhost:8787`:
+
+```bash
+npm run dev
+```
+
+The database and bucket are local copies, so nothing you do here touches your real mailbox. If you've run setup, the app still uses the name and address from `wrangler.local.jsonc`.
+
+## Receive a test message
+
+Save a message as `message.eml`, then post it to the Worker's email handler:
+
+```bash
+curl -X POST 'http://localhost:8787/cdn-cgi/handler/email?from=a@example.org&to=you@example.com' \
+  --data-binary @message.eml
+```
+
+A small one to start with:
+
+```text
+From: Grace Hopper <grace@example.org>
+To: you@example.com
+Subject: Compiler notes
+Message-ID: <notes-1@example.org>
+Content-Type: text/plain; charset=utf-8
+
+The notes are ready.
+```
+
+Give each test message its own `Message-ID`. One that's already stored is ignored.
+
+## Send a test message
+
+Nothing is delivered. Wrangler prints each outgoing message and writes its parts under `.wrangler/tmp/email/`.
+
+## Check your changes
+
+```bash
+npm run check
+```
+
+That checks the JavaScript for syntax errors. Pull requests also bundle the Worker without deploying it:
+
+```bash
+npm run wrangler -- deploy --dry-run
+```
+
+## Work on this website
+
+The site is in `site/`. The documentation pages are Markdown files in `site/docs/`.
+
+```bash
+npm run site:dev
+```
+
+`npm run site:build` builds it without serving it, and fails if an internal link is broken.
