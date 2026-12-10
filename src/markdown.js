@@ -51,10 +51,70 @@ ${body}
 </body></html>`;
 }
 
-/** A readable plain-text alternative: the markdown itself, minus image syntax. */
+/**
+ * A readable plain-text alternative: the markdown itself, minus image and link syntax, with backslash
+ * escapes and the entities from quoted mail undone. Code is left as typed.
+ */
 export function markdownToText(markdown) {
+  const re =
+    /(```[\s\S]*?```|(?<!\\)`[^`\n]+`)|\\([!-/:-@[-`{-~])|!\[([^\]]*)\]\([^)]*\)|\[([^\]]+)\]\(([^)]+)\)|&(lt|amp);/g;
   return String(markdown || '')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '[image: $1]')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+    .replace(re, (m, code, escaped, alt, label, href, entity) => {
+      if (code) return code;
+      if (escaped) return escaped;
+      if (alt !== undefined) return `[image: ${alt}]`;
+      if (label) return `${label} (${href})`;
+      return entity === 'lt' ? '<' : '&';
+    })
+    .replace(/^((?:> ?)*)( +)/gm, (m, marks, indent) => marks + ' '.repeat(indent.length))
     .trim();
+}
+
+// Group 1: <https://…>, <a@b.c> and underscores inside words are fine as they are.
+// Group 2: bare URLs become links by themselves. Anything else matched would start some kind of formatting.
+const INLINE_SYNTAX =
+  /(<(?:https?:\/\/[^\s<>]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)>|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))|((?:https?:\/\/|www\.)[^\s<>\\`[\]]*[^\s<>?!.,:;*_'"~()[\]\\`&])|\\(?=[!-/:-@[-`{-~]|https?:|www\.|$)|[*_`~[<]|&(?=#?\w+;)/giu;
+
+function escapeInline(text) {
+  return text.replace(INLINE_SYNTAX, (m, keep, url, offset) => {
+    if (keep) return keep;
+    // Not \<: if anything swallowed that backslash, the sender's HTML would go live.
+    if (m === '<') return '&lt;';
+    if (!url) return `\\${m}`;
+    // A bare link runs on into any escape that follows it, so unless the URL is plain and stands alone,
+    // mark where it ends. <> needs a scheme; www. without one stays text.
+    const glued = /^[^\s<>]*[*_`~[\]\\&<>]/.test(text.slice(offset + m.length));
+    if (!glued && !/[*~]|&#?\w+(?:;|$)/.test(url)) return url;
+    return /^www/i.test(url) ? url.replace(/[*_~&:.]/g, '\\$&') : `<${url}>`;
+  });
+}
+
+function escapeLine(line) {
+  const [, indent, rest] = line.trimEnd().match(/^(\s*)(.*)$/s);
+  const text = escapeInline(rest)
+    // Headings, bullets, numbered lists, and the rules under headings and table headers.
+    .replace(/^(?=#{1,6}(?:\s|$)|[-+](?:\s|$)|[-=|:][-=|:\s]*$)/, '\\')
+    .replace(/^(\d{1,9})(?=[.)](?:\s|$))/, '$1\\');
+  // Non-breaking spaces keep the indentation without turning the line into a code block.
+  return (text && indent.replace(/\t/g, '    ').replace(/\s/g, ' ')) + text;
+}
+
+/**
+ * Turns plain text someone else wrote into markdown that renders as that same text. Only the mail
+ * convention of `>` for quoted lines keeps its meaning.
+ */
+export function plainToMarkdown(text) {
+  const out = [];
+  let depth = 0;
+  for (const line of String(text || '').split(/\r\n|\r|\n/)) {
+    const marks = line.match(/^(?:> ?)*/)[0];
+    const d = marks.replace(/ /g, '').length;
+    const body = escapeLine(line.slice(marks.length));
+    const prefix = '> '.repeat(d);
+    // Without a blank line, markdown would pull an answer into the quote above it.
+    if (d < depth && body) out.push(prefix.trimEnd());
+    out.push((prefix + body).trimEnd());
+    depth = d;
+  }
+  return out.join('\n');
 }

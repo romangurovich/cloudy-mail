@@ -1,4 +1,4 @@
-import { renderEmailHtml, markdownToText } from './markdown.js';
+import { renderEmailHtml, markdownToText, plainToMarkdown } from './markdown.js';
 import {
   HttpError,
   MAX_ATTACHMENTS,
@@ -11,11 +11,11 @@ import {
   isEmail,
   joinAddrs,
   json,
+  markdownSnippet,
   now,
   parseAddressList,
   parseRefs,
   safeFilename,
-  snippetOf,
   withPrefix,
 } from './util.js';
 
@@ -69,15 +69,20 @@ async function deleteMessages(env, rows) {
   ]);
 }
 
-function quote(text) {
-  // Escape HTML so quoted mail can't inject markup into the reply.
-  return String(text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
+/**
+ * A message's body as markdown, for quoting. Mail written here already is markdown; received mail is
+ * plain text, escaped so it can't pick up formatting or inject markup into the reply.
+ */
+function bodyAsMarkdown(msg) {
+  if (msg.markdown) return msg.markdown.replace(/!\[([^\]]*)\]\([^)]*\)/g, '\\[image: $1]').trim();
+  return plainToMarkdown(msg.text_body);
+}
+
+const quote = (markdown) =>
+  markdown
     .split('\n')
     .map((l) => `> ${l}`)
     .join('\n');
-}
 
 function fmtDate(iso) {
   return new Date(iso).toUTCString().replace(' GMT', ' UTC');
@@ -278,7 +283,7 @@ async function createDraft(env, body) {
   let src = null;
   if (mode !== 'new') {
     src = await getMessage(env, Number(body.source_id));
-    const srcText = src.markdown ? markdownToText(src.markdown) : src.text_body || '';
+    const srcBody = bodyAsMarkdown(src);
     const who = src.from_name ? `${src.from_name} <${src.from_addr}>` : src.from_addr;
 
     if (mode === 'reply' || mode === 'reply_all') {
@@ -293,13 +298,17 @@ async function createDraft(env, body) {
           .filter((a) => a.toLowerCase() !== me && !replyTarget.map((x) => x.toLowerCase()).includes(a.toLowerCase()));
         d.cc = joinAddrs(others);
       }
-      d.markdown = `\n\nOn ${fmtDate(src.created_at)}, ${who} wrote:\n\n${quote(srcText)}\n`;
+      d.markdown = `\n\n${plainToMarkdown(`On ${fmtDate(src.created_at)}, ${who} wrote:`)}\n\n${quote(srcBody)}\n`;
     } else if (mode === 'forward') {
       d.subject = withPrefix('Fwd', src.subject);
-      d.markdown =
-        `\n\n---------- Forwarded message ----------\n` +
-        `From: ${who}  \nDate: ${fmtDate(src.created_at)}  \nSubject: ${src.subject}  \nTo: ${src.to_addrs || ''}\n\n` +
-        `${quote(srcText).replace(/^> ?/gm, '')}\n`;
+      const header = [
+        '---------- Forwarded message ----------',
+        `From: ${who}`,
+        `Date: ${fmtDate(src.created_at)}`,
+        `Subject: ${src.subject}`,
+        `To: ${src.to_addrs || ''}`,
+      ];
+      d.markdown = `\n\n${plainToMarkdown(header.join('\n'))}\n\n${srcBody}\n`;
     } else {
       throw new HttpError(400, 'Unknown draft mode.');
     }
@@ -352,7 +361,7 @@ async function saveDraft(env, id, body) {
       str(body.replyTo),
       String(body.subject || '').slice(0, MAX_SUBJECT),
       String(body.markdown || ''),
-      snippetOf(body.markdown),
+      markdownSnippet(body.markdown),
       now(),
       id,
     )
@@ -479,7 +488,7 @@ async function sendDraft(env, id, user) {
   const { results: atts } = await env.DB.prepare('SELECT * FROM attachments WHERE message_id = ? ORDER BY id').bind(id).all();
   const markdown = d.markdown;
   const html = renderEmailHtml(markdown);
-  const text = markdownToText(markdown).replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+  const text = markdownToText(markdown);
 
   const attachments = [];
   for (const a of atts) {
@@ -532,7 +541,7 @@ async function sendDraft(env, id, user) {
         replyTo || null,
         html,
         text,
-        snippetOf(text),
+        markdownSnippet(markdown),
         attachments.some((a) => a.disposition === 'attachment') ? 1 : 0,
         user.email,
         now(),
