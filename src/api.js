@@ -3,6 +3,7 @@ import {
   HttpError,
   MAX_ATTACHMENTS,
   MAX_RECIPIENTS,
+  MAX_ROW_BYTES,
   MAX_SUBJECT,
   angle,
   bareId,
@@ -15,6 +16,7 @@ import {
   now,
   parseAddressList,
   parseRefs,
+  rowBytes,
   safeFilename,
   withPrefix,
 } from './util.js';
@@ -314,6 +316,15 @@ async function createDraft(env, body) {
     }
   }
 
+  if (rowBytes(d) > MAX_ROW_BYTES) {
+    throw new HttpError(
+      413,
+      src
+        ? 'The original is too long to quote. Write a new message instead, and attach the original if you need it.'
+        : 'This draft is too long to save.',
+    );
+  }
+
   const { meta } = await env.DB.prepare(
     `INSERT INTO messages (folder, direction, status, thread_id, in_reply_to, refs, from_addr, from_name,
                            to_addrs, cc_addrs, subject, markdown, snippet, created_at, updated_at)
@@ -347,20 +358,31 @@ async function getThreadDraft(env, id) {
 }
 
 async function saveDraft(env, id, body) {
-  await getDraft(env, id);
+  const d = await getDraft(env, id);
   const str = (v) => (v == null ? null : String(v));
+  const fields = {
+    to_addrs: str(body.to),
+    cc_addrs: str(body.cc),
+    bcc_addrs: str(body.bcc),
+    reply_to: str(body.replyTo),
+    subject: String(body.subject || '').slice(0, MAX_SUBJECT),
+    markdown: String(body.markdown || ''),
+  };
+  if (rowBytes({ ...d, ...fields }) > MAX_ROW_BYTES) {
+    throw new HttpError(413, 'This draft is too long to save. Shorten it, or attach the text as a file.');
+  }
   await env.DB.prepare(
     `UPDATE messages SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, reply_to = ?, subject = ?, markdown = ?,
                          snippet = ?, updated_at = ?, status = 'draft', error_code = NULL, error_message = NULL
       WHERE id = ?`,
   )
     .bind(
-      str(body.to),
-      str(body.cc),
-      str(body.bcc),
-      str(body.replyTo),
-      String(body.subject || '').slice(0, MAX_SUBJECT),
-      String(body.markdown || ''),
+      fields.to_addrs,
+      fields.cc_addrs,
+      fields.bcc_addrs,
+      fields.reply_to,
+      fields.subject,
+      fields.markdown,
       markdownSnippet(body.markdown),
       now(),
       id,
@@ -489,6 +511,10 @@ async function sendDraft(env, id, user) {
   const markdown = d.markdown;
   const html = renderEmailHtml(markdown);
   const text = markdownToText(markdown);
+  // Sent mail keeps all three versions of the body in one row. Find out now, not after it has gone out.
+  if (rowBytes({ ...d, html_body: html, text_body: text }) > MAX_ROW_BYTES) {
+    throw new HttpError(413, 'This message is too long to send. Shorten it, or attach the text as a file.');
+  }
 
   const attachments = [];
   for (const a of atts) {
@@ -522,36 +548,10 @@ async function sendDraft(env, id, user) {
     };
   }
 
+  let result;
   try {
-    const result = await env.EMAIL.send(payload);
-    const mid = bareId(result?.messageId) || `sent-${crypto.randomUUID()}@${idDomain(env)}`;
-    const threadId = d.thread_id.startsWith('draft-') ? mid : d.thread_id;
-    await env.DB.prepare(
-      `UPDATE messages SET folder = 'sent', status = 'ok', message_id = ?, thread_id = ?, to_addrs = ?, cc_addrs = ?,
-              bcc_addrs = ?, reply_to = ?, html_body = ?, text_body = ?, snippet = ?, has_attachments = ?,
-              sent_by = ?, error_code = NULL, error_message = NULL, created_at = ?, updated_at = ?
-        WHERE id = ?`,
-    )
-      .bind(
-        mid,
-        threadId,
-        joinAddrs(to),
-        joinAddrs(cc),
-        joinAddrs(bcc),
-        replyTo || null,
-        html,
-        text,
-        markdownSnippet(markdown),
-        attachments.some((a) => a.disposition === 'attachment') ? 1 : 0,
-        user.email,
-        now(),
-        now(),
-        id,
-      )
-      .run();
-    return json({ ok: true, id, messageId: mid });
+    result = await env.EMAIL.send(payload);
   } catch (err) {
-    if (err instanceof HttpError) throw err;
     const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : err?.name || 'ERROR';
     const message = err?.message || String(err);
     console.error('Send failed:', code, message);
@@ -560,6 +560,48 @@ async function sendDraft(env, id, user) {
       .run();
     return fail(502, message, { code, id });
   }
+
+  // It's out. Nothing that goes wrong from here on may look like a failed send, or it would be sent twice.
+  const mid = bareId(result?.messageId) || `sent-${crypto.randomUUID()}@${idDomain(env)}`;
+  const sentAt = now();
+  const record = (htmlBody, textBody) =>
+    env.DB.prepare(
+      `UPDATE messages SET folder = 'sent', status = 'ok', message_id = ?, thread_id = ?, to_addrs = ?, cc_addrs = ?,
+              bcc_addrs = ?, reply_to = ?, html_body = COALESCE(?, html_body), text_body = COALESCE(?, text_body),
+              snippet = ?, has_attachments = ?, sent_by = ?, error_code = NULL, error_message = NULL,
+              created_at = ?, updated_at = ?
+        WHERE id = ?`,
+    )
+      .bind(
+        mid,
+        d.thread_id.startsWith('draft-') ? mid : d.thread_id,
+        joinAddrs(to),
+        joinAddrs(cc),
+        joinAddrs(bcc),
+        replyTo || null,
+        htmlBody,
+        textBody,
+        markdownSnippet(markdown),
+        attachments.some((a) => a.disposition === 'attachment') ? 1 : 0,
+        user.email,
+        sentAt,
+        sentAt,
+        id,
+      )
+      .run();
+  try {
+    await record(html, text);
+  } catch (err) {
+    console.error('Sent, but failed to record it; retrying without the rendered bodies:', err);
+    try {
+      // The markdown is already in the row, and the app shows that when there's no HTML.
+      await record(null, null);
+    } catch (err2) {
+      console.error(`Sent, but draft ${id} could not be moved to Sent:`, err2);
+      return json({ ok: true, id, messageId: mid, recorded: false });
+    }
+  }
+  return json({ ok: true, id, messageId: mid });
 }
 
 /* ----------------------------------------------------------------------------------------------- */

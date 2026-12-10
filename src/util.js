@@ -2,6 +2,8 @@ export const MAX_RECIPIENTS = 50;
 export const MAX_SUBJECT = 998;
 export const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 32;
+// D1 refuses rows over 2,000,000 bytes. The gap leaves room for the small columns and SQLite's own overhead.
+export const MAX_ROW_BYTES = 1_900_000;
 
 const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
 
@@ -19,6 +21,26 @@ export class HttpError extends Error {
     this.status = status;
     this.extra = extra;
   }
+}
+
+const encoder = new TextEncoder();
+
+/**
+ * How many bytes the strings in a row take up in D1, to compare with MAX_ROW_BYTES. Exact up to that
+ * limit; a longer string is over it however it encodes, so it isn't copied just to be measured.
+ */
+export function rowBytes(row) {
+  let bytes = 0;
+  for (const v of Object.values(row)) {
+    if (typeof v === 'string') bytes += v.length > MAX_ROW_BYTES ? v.length : encoder.encode(v).length;
+  }
+  return bytes;
+}
+
+/** The start of a string that fits in `max` bytes of UTF-8, never ending halfway through a character. */
+export function clipBytes(s, max) {
+  if (s.length * 3 <= max) return s;
+  return s.slice(0, encoder.encodeInto(s, new Uint8Array(max)).read);
 }
 
 export const isEmail = (s) => EMAIL_RE.test(s);
