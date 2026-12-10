@@ -131,6 +131,29 @@ One setting is a Worker secret instead, so it never lands in a file:
 once. It copies your settings into `wrangler.local.jsonc` and moves `FORWARD_TO` to a secret. Then
 restore the template with `git checkout wrangler.jsonc`.
 
+## Deploying on merge
+
+`.github/workflows/ci.yml` checks every pull request. It can also deploy `main` and apply new
+migrations after each merge. That part is off until you turn it on:
+
+1. Run `npm run setup` first, so the Worker and `wrangler.local.jsonc` exist.
+2. In the Cloudflare dashboard, go to **Account API tokens → Create Token** and pick the **Edit
+   Cloudflare Workers** template. Add **D1: Edit**, which the template leaves out. Limit the token to
+   your account and your domain.
+3. Add three repository secrets, then the variable that turns deploys on. The first two commands ask
+   for the value:
+
+```bash
+gh secret set CLOUDFLARE_API_TOKEN
+gh secret set CLOUDFLARE_ACCOUNT_ID
+gh secret set WRANGLER_LOCAL_CONFIG < wrangler.local.jsonc
+gh variable set DEPLOY_ON_MERGE --body true
+```
+
+The workflow deploys with the config in `WRANGLER_LOCAL_CONFIG`, not the file on your machine. After
+changing `wrangler.local.jsonc`, by hand or with `npm run setup`, set that secret again, or the next
+merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't affected by deploys.
+
 ## How it works
 
 ```
@@ -153,6 +176,7 @@ restore the template with `git checkout wrangler.jsonc`.
 | `public/` | The client (`index.html`, `app.js`, `app.css`), plain JS with no build step |
 | `migrations/` | D1 schema |
 | `scripts/setup.mjs` | The setup script, with no dependencies beyond wrangler |
+| `.github/workflows/ci.yml` | Checks pull requests and, once turned on, deploys `main` |
 
 **Security notes**
 - All mail content is treated as untrusted. HTML bodies render in `sandbox` iframes without
