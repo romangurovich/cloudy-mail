@@ -25,6 +25,9 @@ const FOLDERS = ['inbox', 'sent', 'drafts', 'archive', 'trash'];
 const LIST_COLUMNS = `id, folder, direction, status, thread_id, from_addr, from_name, to_addrs, subject, snippet,
                       has_attachments, is_read, is_starred, error_code, created_at`;
 const SAFE_INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']);
+// `id ${IN_IDS}` with JSON.stringify(ids) bound to it. D1 allows only 100 bound parameters per query,
+// so a list of ids goes in as one JSON array.
+const IN_IDS = 'IN (SELECT value FROM json_each(?))';
 
 /* ----------------------------------------------------------------------------------------------- */
 
@@ -44,9 +47,9 @@ async function attachmentsFor(env, ids) {
   if (!ids.length) return {};
   const { results } = await env.DB.prepare(
     `SELECT id, message_id, filename, content_type, size, disposition, content_id
-       FROM attachments WHERE message_id IN (${ids.map(() => '?').join(',')}) ORDER BY id`,
+       FROM attachments WHERE message_id ${IN_IDS} ORDER BY id`,
   )
-    .bind(...ids)
+    .bind(JSON.stringify(ids))
     .all();
   const byMsg = {};
   for (const a of results) (byMsg[a.message_id] ||= []).push(a);
@@ -55,17 +58,13 @@ async function attachmentsFor(env, ids) {
 
 async function deleteMessages(env, rows) {
   if (!rows.length) return;
-  const ids = rows.map((r) => r.id);
-  const { results: atts } = await env.DB.prepare(
-    `SELECT r2_key FROM attachments WHERE message_id IN (${ids.map(() => '?').join(',')})`,
-  )
-    .bind(...ids)
-    .all();
+  const ids = JSON.stringify(rows.map((r) => r.id));
+  const { results: atts } = await env.DB.prepare(`SELECT r2_key FROM attachments WHERE message_id ${IN_IDS}`).bind(ids).all();
   const keys = [...atts.map((a) => a.r2_key), ...rows.map((r) => r.raw_key).filter(Boolean)];
   for (let i = 0; i < keys.length; i += 1000) await env.MAIL.delete(keys.slice(i, i + 1000));
   await env.DB.batch([
-    env.DB.prepare(`DELETE FROM attachments WHERE message_id IN (${ids.map(() => '?').join(',')})`).bind(...ids),
-    env.DB.prepare(`DELETE FROM messages WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids),
+    env.DB.prepare(`DELETE FROM attachments WHERE message_id ${IN_IDS}`).bind(ids),
+    env.DB.prepare(`DELETE FROM messages WHERE id ${IN_IDS}`).bind(ids),
   ]);
 }
 
@@ -107,10 +106,11 @@ async function listMessages(env, url) {
   } else throw new HttpError(400, 'Unknown folder.');
 
   if (q) {
-    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    // Not LIKE: D1 caps its patterns at 50 bytes. SQLite's lower() only folds ASCII, so it has to fold
+    // both sides; lower-casing q in JS would stop "É" from matching itself.
     const cols = ['subject', 'from_addr', 'from_name', 'to_addrs', 'cc_addrs', 'text_body', 'markdown'];
-    where.push(`(${cols.map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')})`);
-    args.push(...cols.map(() => like));
+    where.push(`(${cols.map((c) => `instr(lower(${c}), lower(?))`).join(' OR ')})`);
+    args.push(...cols.map(() => q));
   }
   if (before) {
     where.push('id < ?');
@@ -196,16 +196,15 @@ async function getThread(env, id, url) {
 async function bulk(env, body) {
   const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter(Number.isInteger).slice(0, 500);
   if (!ids.length) throw new HttpError(400, 'No messages selected.');
-  const ph = ids.map(() => '?').join(',');
   const { results: rows } = await env.DB.prepare(
-    `SELECT id, folder, direction, status, raw_key FROM messages WHERE id IN (${ph})`,
+    `SELECT id, folder, direction, status, raw_key FROM messages WHERE id ${IN_IDS}`,
   )
-    .bind(...ids)
+    .bind(JSON.stringify(ids))
     .all();
   const set = (sql, list = rows) =>
     list.length &&
-    env.DB.prepare(`UPDATE messages SET ${sql}, updated_at = ? WHERE id IN (${list.map(() => '?').join(',')})`)
-      .bind(now(), ...list.map((r) => r.id))
+    env.DB.prepare(`UPDATE messages SET ${sql}, updated_at = ? WHERE id ${IN_IDS}`)
+      .bind(now(), JSON.stringify(list.map((r) => r.id)))
       .run();
 
   switch (body.action) {
