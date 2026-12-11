@@ -188,8 +188,8 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
 - Attachments are served with `Content-Security-Policy: sandbox` and `nosniff`. Only images and PDFs
   open inline; everything else downloads.
 - Every request that changes data must be same-origin and carry an `X-Requested-With` header.
-- Incoming mail is stored before it's forwarded. Storage is idempotent on Message-ID, so
-  redeliveries aren't duplicated. A failed forward (for example, an unverified destination) never
+- Incoming mail is stored before it's forwarded. A message and its attachments are stored together or
+  not at all, and storage is idempotent on Message-ID, so redeliveries aren't duplicated. A failed forward (for example, an unverified destination) never
   loses a message that was stored.
 
 ## Local development
@@ -217,6 +217,13 @@ These come from Cloudflare Email Service, which is in beta, so they may change:
 - 50 recipients per message
 - 32 attachments, up to 18 MB raw (25 MiB encoded)
 - A daily sending quota that starts small and grows with good sending reputation
+
+D1 holds at most 2 MB per message, not counting attachments:
+
+- Longer incoming mail is shown as plain text, cut short if needed, with the complete original attached
+  as `full-message.eml`
+- Outgoing mail is kept as markdown, HTML and plain text, so it can be about 600 KB of writing. Longer
+  messages are refused before they're sent
 
 ## Uninstall
 
