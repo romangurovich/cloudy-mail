@@ -137,7 +137,7 @@ ${scripts.map((s) => `<script type="module" src="${s}"></script>\n`).join('')}</
 ${body}
 <footer class="foot">
 <div class="wrap">
-<p>Cloudy Mail is open source under the <a href="${REPO}/blob/main/LICENSE">MIT license</a>. It runs on Cloudflare but isn't a Cloudflare product.</p>
+<p>Cloudy Mail is open source under the <a href="${REPO}/blob/main/LICENSE">MIT license</a>. It runs on Cloudflare but isn't a Cloudflare product. Made by <a href="https://0to1.pro/">Roman Gurovich</a>.</p>
 <nav aria-label="Footer"><a href="/docs/">Docs</a><a href="${REPO}">GitHub</a><a href="${REPO}/issues">Report a problem</a></nav>
 </div>
 </footer>

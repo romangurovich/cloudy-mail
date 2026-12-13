@@ -236,3 +236,7 @@ D1 holds at most 2 MB per message, not counting attachments:
 ## License
 
 [MIT](LICENSE)
+
+---
+
+Made by [Roman Gurovich](https://0to1.pro/).
