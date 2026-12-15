@@ -57,6 +57,35 @@ function fitRow(full) {
   return { row, cut: Object.keys(row).some((k) => row[k] !== full[k]) };
 }
 
+/**
+ * Whether the From address is genuine, by the DMARC check Email Routing made: 'pass', 'fail', 'none' (the
+ * domain has no DMARC policy to check) or null if it isn't known. Email Routing puts its own
+ * Authentication-Results header above any that came with the message, and only that one counts.
+ * https://developers.cloudflare.com/email-service/api/route-emails/email-handler/#authentication-results
+ */
+export function dmarcResult(header) {
+  // Quoted strings and comments can repeat the sender's own text, so they're dropped first.
+  let plain = '';
+  let quoted = false;
+  let depth = 0;
+  const text = String(header || '').slice(0, 4000);
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\\') i++;
+    else if (ch === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (!depth) plain += ch;
+  }
+  // Several headers arrive as one, joined by commas. Each starts with the name of the server that wrote it.
+  const [first] = plain.split(/,(?=\s*[\w.-]+(?:\s+\d+)?\s*;)/);
+  const [server, ...results] = first.split(';').map((s) => s.trim().toLowerCase());
+  if (server.split(/\s/)[0] !== 'mx.cloudflare.net') return null;
+  const verdicts = results.map((r) => r.match(/^dmarc\s*=\s*([a-z]+)/)?.[1]).filter(Boolean);
+  return ['fail', 'none', 'pass'].find((v) => verdicts.includes(v)) ?? null;
+}
+
 /** Finds the thread an inbound message belongs to via In-Reply-To / References. */
 export async function resolveThread(env, inReplyTo, refs) {
   const candidates = [...new Set([inReplyTo, ...refs.slice().reverse()].filter(Boolean))].slice(0, 50);
@@ -153,15 +182,16 @@ export async function storeInbound(env, raw, envelope = {}) {
   }));
 
   const insertMessage = env.DB.prepare(
-    `INSERT INTO messages (folder, direction, status, thread_id, message_id, fingerprint, in_reply_to, refs,
+    `INSERT INTO messages (folder, direction, status, thread_id, message_id, fingerprint, dmarc, in_reply_to, refs,
                            from_addr, from_name, to_addrs, cc_addrs, reply_to, subject, snippet,
                            text_body, html_body, raw_key, has_attachments, is_read, created_at, updated_at)
-     VALUES ('inbox', 'in', 'ok', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+     VALUES ('inbox', 'in', 'ok', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
   )
     .bind(
       row.thread_id,
       row.message_id,
       fingerprint,
+      dmarcResult(envelope.authResults),
       row.in_reply_to,
       row.refs,
       row.from_addr,
@@ -218,7 +248,11 @@ export async function handleEmail(message, env) {
   const raw = await new Response(message.raw).arrayBuffer();
   let stored = false;
   try {
-    await storeInbound(env, raw, { from: message.from, to: message.to });
+    await storeInbound(env, raw, {
+      from: message.from,
+      to: message.to,
+      authResults: message.headers.get('authentication-results'),
+    });
     stored = true;
   } catch (err) {
     console.error('Failed to store inbound message:', err);
@@ -228,8 +262,10 @@ export async function handleEmail(message, env) {
       await message.forward(env.FORWARD_TO);
     } catch (err) {
       // e.g. FORWARD_TO isn't a verified destination yet. The message is safe in the mailbox.
-      console.error(`Failed to forward to ${env.FORWARD_TO}:`, err);
-      if (!stored) throw err;
+      // The address is a secret, so it stays out of the logs, including one quoted in the error.
+      const reason = String(err?.message || err).replaceAll(env.FORWARD_TO, '(FORWARD_TO)');
+      console.error('Failed to forward:', reason);
+      if (!stored) throw new Error(`Could not store or forward message: ${reason}`);
     }
   }
   // Nothing kept it: fail the delivery so the sending server retries later.

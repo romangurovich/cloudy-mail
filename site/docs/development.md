@@ -4,12 +4,6 @@ description: Run the mailbox on your computer, with nothing sent and no Cloudfla
 ---
 ## Run the app
 
-Turn off sign-in for local use. Never set this on a deployed Worker:
-
-```bash
-echo 'DEV_BYPASS_AUTH=true' > .dev.vars
-```
-
 Create the local database:
 
 ```bash
@@ -21,6 +15,8 @@ Start the app, then open `http://localhost:8787`:
 ```bash
 npm run dev
 ```
+
+There's no sign-in here: `npm run dev` starts `src/dev.js`, which leaves out the Access check. Deploys use `src/index.js`, which always has it.
 
 The database and bucket are local copies, so nothing you do here touches your real mailbox. If you've run setup, the app still uses the name and address from `wrangler.local.jsonc`.
 

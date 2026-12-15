@@ -37,7 +37,8 @@ There's no framework, and the client has no build step.
 
 | Path | What |
 |---|---|
-| `src/index.js` | Entry points: `fetch` checks Access, then serves the API or the app. `email` takes incoming mail. |
+| `src/index.js` | Entry point: the app behind the Access check |
+| `src/app.js` | `fetch` checks who is asking, then serves the API or the app. `email` takes incoming mail. |
 | `src/api.js` | JSON API: messages, conversations, drafts, attachments, sending, search and contacts |
 | `src/inbound.js` | Parses incoming mail with `postal-mime`, threads it, stores it, then forwards it |
 | `src/markdown.js` | Turns Markdown into email-safe HTML and plain text, using `marked` |

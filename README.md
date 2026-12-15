@@ -171,7 +171,8 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
 
 | Path | What |
 |---|---|
-| `src/index.js` | Entry point: `fetch` (Access check, then API or static UI) and `email` |
+| `src/index.js` | Entry point: the app behind the Access check. `src/dev.js` is the same without sign-in, for `npm run dev` only. |
+| `src/app.js` | `fetch` (access check, then API or static UI, plus security headers) and `email` |
 | `src/api.js` | JSON API: messages, threads, drafts, attachments, sending, search, contacts |
 | `src/inbound.js` | Parses incoming mail (`postal-mime`), threads it, stores it, then forwards it |
 | `src/markdown.js` | Markdown → email-safe HTML (`marked` plus inlined styles) |
@@ -187,6 +188,8 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
   `allow-scripts`, with a CSP that blocks remote resources until you opt in.
 - Attachments are served with `Content-Security-Policy: sandbox` and `nosniff`. Only images and PDFs
   open inline; everything else downloads.
+- The app's own pages have a Content Security Policy and can't be framed by other sites.
+- Mail whose `From` address failed the sending domain's DMARC check is marked as possibly forged.
 - Every request that changes data must be same-origin and carry an `X-Requested-With` header.
 - Incoming mail is stored before it's forwarded. A message and its attachments are stored together or
   not at all. Redeliveries aren't duplicated: they're recognised by Message-ID and contents together, so
@@ -196,7 +199,6 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
 ## Local development
 
 ```bash
-echo 'DEV_BYPASS_AUTH=true' > .dev.vars   # skips Access locally; never set this in production
 npm run db:migrate:local
 npm run dev
 ```

@@ -196,6 +196,7 @@ function renderList() {
         { class: 'who-line' },
         who,
         m.folder === 'drafts' && m.status === 'failed' ? el('span', { class: 'badge failed', text: 'Failed' }) : null,
+        m.dmarc === 'fail' ? el('span', { class: 'badge failed', text: 'Unverified', title: 'The sender\'s address could be forged' }) : null,
         m.folder === 'drafts' && m.status !== 'failed' ? el('span', { class: 'badge draft', text: 'Draft' }) : null,
         state.folder === 'all' || state.folder === 'starred' ? el('span', { class: 'clip', text: `· ${FOLDER_NAMES[m.folder]}` }) : null,
       ),
@@ -320,11 +321,13 @@ async function openThread(id) {
   $('app').classList.add('viewing');
   $('view').replaceChildren(el('div', { class: 'thread', text: 'Loading…' }));
   try {
-    const { message, thread } = await api(`/api/messages/${id}`);
+    const { message, thread, older } = await api(`/api/messages/${id}`);
     if (state.openId !== id) return;
     state.thread = thread;
     state.threadMsg = message;
-    const unread = thread.filter((m) => !m.is_read).map((m) => m.id);
+    state.threadOlder = older;
+    // Those still to be loaded are marked as read when they're opened.
+    const unread = thread.filter((m) => !m.is_read && !m.partial).map((m) => m.id);
     if (unread.length) api('/api/messages/bulk', { method: 'POST', body: { ids: unread, action: 'read' } }).then(refreshCounts, () => {});
     else refreshCounts();
     for (const li of state.messages) if (li.id === id || li.thread_id === message.thread_id) Object.assign(li, { is_read: 1, thread_read: 1 });
@@ -364,7 +367,8 @@ function renderThread() {
       el('button', { class: `btn star${msg.is_starred ? ' on' : ''}`, text: msg.is_starred ? '★' : '☆', title: 's', onclick: () => setFlags([msg.id], msg.is_starred ? 'unstar' : 'star').then(() => { msg.is_starred = msg.is_starred ? 0 : 1; renderThread(); }) }),
     ),
   );
-  const cards = thread.map((m, i) => messageCard(m, { collapsed: thread.length > 1 && i < thread.length - 1 && m.is_read && m.id !== msg.id }));
+  const cards = thread.map((m, i) => messageCard(m, { collapsed: m.partial || (thread.length > 1 && i < thread.length - 1 && m.is_read && m.id !== msg.id) }));
+  if (state.threadOlder) cards.unshift(el('div', { class: 'notice', text: `This conversation is very long. Older messages (${state.threadOlder}) aren't shown here; search to find them.` }));
   const quick = el(
     'div',
     { class: 'quick-reply' },
@@ -375,13 +379,31 @@ function renderThread() {
   $('view').replaceChildren(el('div', { class: 'thread' }, head, ...cards, quick));
 }
 
+/** Opens a message that was too much to send along with its conversation. */
+async function loadMessage(m, card) {
+  if (card.dataset.loading) return;
+  card.dataset.loading = '1';
+  try {
+    const { message } = await api(`/api/messages/${m.id}?only=1`);
+    const i = state.thread ? state.thread.indexOf(m) : -1;
+    if (i >= 0) state.thread[i] = message;
+    card.replaceWith(messageCard(message, { collapsed: false }));
+    if (!message.is_read) setFlags([m.id], 'read');
+  } catch (err) {
+    delete card.dataset.loading;
+    toast(`Couldn't open that message: ${err.message}`);
+  }
+}
+
+const senderDomain = (m) => (m.from_addr || '').split('@').pop() || 'its sender';
+
 function messageCard(m, { collapsed }) {
   const outgoing = m.direction === 'out';
   const from = outgoing ? state.me?.from?.name || m.from_addr : m.from_name || m.from_addr;
   const card = el('div', { class: `card${collapsed ? ' card-collapsed' : ''}` });
   const headEl = el(
     'div',
-    { class: 'card-head', onclick: () => card.classList.toggle('card-collapsed') },
+    { class: 'card-head', onclick: () => (m.partial ? loadMessage(m, card) : card.classList.toggle('card-collapsed')) },
     el('span', { class: 'from', text: from || '(unknown)' }),
     el('span', { class: 'addr', text: outgoing ? '' : `<${m.from_addr}>` }),
     el('span', { class: 'snip', text: m.snippet }),
@@ -395,8 +417,10 @@ function messageCard(m, { collapsed }) {
     m.bcc_addrs ? el('div', { text: `Bcc: ${m.bcc_addrs}` }) : null,
     m.reply_to ? el('div', { text: `Reply-To: ${m.reply_to}` }) : null,
     m.folder === 'trash' ? el('div', { text: 'In Trash' }) : null,
+    m.dmarc === 'none' ? el('div', { text: `Sender not verified: ${senderDomain(m)} has no DMARC policy to check the address against.` }) : null,
   );
   const body = el('div', { class: 'card-body' });
+  if (m.dmarc === 'fail') body.append(el('div', { class: 'notice err', text: `This may not be from ${senderDomain(m)}. It failed that domain's check (DMARC), so the sender's address could be forged.` }));
   if (m.status === 'failed') body.append(el('div', { class: 'notice err', text: `Not sent: ${m.error_code ? m.error_code + ' — ' : ''}${m.error_message || 'unknown error'}` }));
 
   const inline = m.attachments.filter((a) => a.content_id);
@@ -408,7 +432,7 @@ function messageCard(m, { collapsed }) {
   if (files.length) body.append(el('div', { class: 'atts' }, files.map((a) => attachmentChip(a))));
   card.append(headEl, el('div', { class: 'card-body-wrap' }, meta), body);
   if (collapsed) meta.hidden = true;
-  headEl.addEventListener('click', () => (meta.hidden = card.classList.contains('card-collapsed')));
+  if (!m.partial) headEl.addEventListener('click', () => (meta.hidden = card.classList.contains('card-collapsed')));
   return card;
 }
 
