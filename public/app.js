@@ -102,14 +102,18 @@ function linkify(text) {
 }
 
 /* ---------------------------------------------------------------------------------------------- */
-/* Routing:  #/<folder>  ·  #/<folder>/<id>  ·  #/<folder>/compose/<draftId>  ·  #/search/<q>       */
+/* Routing:  #/<folder>  ·  #/<folder>/<id>  ·  #/<folder>/compose/<draftId>                        */
+/* #/search/<q> takes the place of #/<folder> in any of these.                                      */
 
 function parseHash() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-  if (parts[0] === 'search') return { folder: 'all', q: parts.slice(1).join('/'), id: null, compose: null };
-  const folder = FOLDER_NAMES[parts[0]] ? parts[0] : 'inbox';
-  if (parts[1] === 'compose') return { folder, q: '', id: null, compose: Number(parts[2]) || null };
-  return { folder, q: '', id: Number(parts[1]) || null, compose: null };
+  const searching = parts[0] === 'search';
+  // A "/" in the search itself is encoded, so it's still part of parts[1].
+  const q = searching ? parts[1] || '' : '';
+  const folder = searching ? 'all' : FOLDER_NAMES[parts[0]] ? parts[0] : 'inbox';
+  const [item, draftId] = parts.slice(searching ? 2 : 1);
+  if (item === 'compose') return { folder, q, id: null, compose: Number(draftId) || null };
+  return { folder, q, id: Number(item) || null, compose: null };
 }
 
 function base() {
