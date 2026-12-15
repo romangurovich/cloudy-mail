@@ -196,6 +196,7 @@ function renderList() {
         { class: 'who-line' },
         who,
         m.folder === 'drafts' && m.status === 'failed' ? el('span', { class: 'badge failed', text: 'Failed' }) : null,
+        m.dmarc === 'fail' ? el('span', { class: 'badge failed', text: 'Unverified', title: 'The sender\'s address could be forged' }) : null,
         m.folder === 'drafts' && m.status !== 'failed' ? el('span', { class: 'badge draft', text: 'Draft' }) : null,
         state.folder === 'all' || state.folder === 'starred' ? el('span', { class: 'clip', text: `· ${FOLDER_NAMES[m.folder]}` }) : null,
       ),
@@ -320,14 +321,16 @@ async function openThread(id) {
   $('app').classList.add('viewing');
   $('view').replaceChildren(el('div', { class: 'thread', text: 'Loading…' }));
   try {
-    const { message, thread } = await api(`/api/messages/${id}?mark_read=1`);
+    const { message, thread, older } = await api(`/api/messages/${id}`);
     if (state.openId !== id) return;
     state.thread = thread;
     state.threadMsg = message;
-    const unread = thread.filter((m) => !m.is_read).map((m) => m.id);
-    if (unread.length) api('/api/messages/bulk', { method: 'POST', body: { ids: unread, action: 'read' } }).then(refreshCounts);
+    state.threadOlder = older;
+    // Those still to be loaded are marked as read when they're opened.
+    const unread = thread.filter((m) => !m.is_read && !m.partial).map((m) => m.id);
+    if (unread.length) api('/api/messages/bulk', { method: 'POST', body: { ids: unread, action: 'read' } }).then(refreshCounts, () => {});
+    else refreshCounts();
     for (const li of state.messages) if (li.id === id || li.thread_id === message.thread_id) Object.assign(li, { is_read: 1, thread_read: 1 });
-    refreshCounts();
     renderList();
     renderThread();
   } catch (err) {
@@ -364,7 +367,8 @@ function renderThread() {
       el('button', { class: `btn star${msg.is_starred ? ' on' : ''}`, text: msg.is_starred ? '★' : '☆', title: 's', onclick: () => setFlags([msg.id], msg.is_starred ? 'unstar' : 'star').then(() => { msg.is_starred = msg.is_starred ? 0 : 1; renderThread(); }) }),
     ),
   );
-  const cards = thread.map((m, i) => messageCard(m, { collapsed: thread.length > 1 && i < thread.length - 1 && m.is_read && m.id !== msg.id }));
+  const cards = thread.map((m, i) => messageCard(m, { collapsed: m.partial || (thread.length > 1 && i < thread.length - 1 && m.is_read && m.id !== msg.id) }));
+  if (state.threadOlder) cards.unshift(el('div', { class: 'notice', text: `This conversation is very long. Older messages (${state.threadOlder}) aren't shown here; search to find them.` }));
   const quick = el(
     'div',
     { class: 'quick-reply' },
@@ -375,13 +379,31 @@ function renderThread() {
   $('view').replaceChildren(el('div', { class: 'thread' }, head, ...cards, quick));
 }
 
+/** Opens a message that was too much to send along with its conversation. */
+async function loadMessage(m, card) {
+  if (card.dataset.loading) return;
+  card.dataset.loading = '1';
+  try {
+    const { message } = await api(`/api/messages/${m.id}?only=1`);
+    const i = state.thread ? state.thread.indexOf(m) : -1;
+    if (i >= 0) state.thread[i] = message;
+    card.replaceWith(messageCard(message, { collapsed: false }));
+    if (!message.is_read) setFlags([m.id], 'read');
+  } catch (err) {
+    delete card.dataset.loading;
+    toast(`Couldn't open that message: ${err.message}`);
+  }
+}
+
+const senderDomain = (m) => (m.from_addr || '').split('@').pop() || 'its sender';
+
 function messageCard(m, { collapsed }) {
   const outgoing = m.direction === 'out';
   const from = outgoing ? state.me?.from?.name || m.from_addr : m.from_name || m.from_addr;
   const card = el('div', { class: `card${collapsed ? ' card-collapsed' : ''}` });
   const headEl = el(
     'div',
-    { class: 'card-head', onclick: () => card.classList.toggle('card-collapsed') },
+    { class: 'card-head', onclick: () => (m.partial ? loadMessage(m, card) : card.classList.toggle('card-collapsed')) },
     el('span', { class: 'from', text: from || '(unknown)' }),
     el('span', { class: 'addr', text: outgoing ? '' : `<${m.from_addr}>` }),
     el('span', { class: 'snip', text: m.snippet }),
@@ -395,12 +417,14 @@ function messageCard(m, { collapsed }) {
     m.bcc_addrs ? el('div', { text: `Bcc: ${m.bcc_addrs}` }) : null,
     m.reply_to ? el('div', { text: `Reply-To: ${m.reply_to}` }) : null,
     m.folder === 'trash' ? el('div', { text: 'In Trash' }) : null,
+    m.dmarc === 'none' ? el('div', { text: `Sender not verified: ${senderDomain(m)} has no DMARC policy to check the address against.` }) : null,
   );
   const body = el('div', { class: 'card-body' });
+  if (m.dmarc === 'fail') body.append(el('div', { class: 'notice err', text: `This may not be from ${senderDomain(m)}. It failed that domain's check (DMARC), so the sender's address could be forged.` }));
   if (m.status === 'failed') body.append(el('div', { class: 'notice err', text: `Not sent: ${m.error_code ? m.error_code + ' — ' : ''}${m.error_message || 'unknown error'}` }));
 
   const inline = m.attachments.filter((a) => a.content_id);
-  const cidMap = Object.fromEntries(inline.map((a) => [a.content_id.toLowerCase(), `/api/attachments/${a.id}`]));
+  const cidMap = new Map(inline.map((a) => [a.content_id.toLowerCase(), `/api/attachments/${a.id}`]));
   if (m.html_body) body.append(mailFrame(m.html_body, cidMap));
   else body.append(el('pre', { class: 'plain' }, linkify(m.text_body || (m.markdown ?? '') || '(empty message)')));
 
@@ -408,7 +432,7 @@ function messageCard(m, { collapsed }) {
   if (files.length) body.append(el('div', { class: 'atts' }, files.map((a) => attachmentChip(a))));
   card.append(headEl, el('div', { class: 'card-body-wrap' }, meta), body);
   if (collapsed) meta.hidden = true;
-  headEl.addEventListener('click', () => (meta.hidden = card.classList.contains('card-collapsed')));
+  if (!m.partial) headEl.addEventListener('click', () => (meta.hidden = card.classList.contains('card-collapsed')));
   return card;
 }
 
@@ -424,27 +448,79 @@ function attachmentChip(a, { onRemove } = {}) {
   return chip;
 }
 
-const REMOTE_RE = /\b(?:src|background|poster)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i;
+// Mail may load stored attachments and nothing else from this origin: any other path is the API, or
+// Cloudflare's own (signing out, for one).
+const ATTACHMENTS = `${location.origin}/api/attachments/`;
+
+const REMOTE_URL = /(?:^|[\s,])(?:https?:)?\/\//i;
+const remoteCss = (css) => css.includes('//') && /url\(|image-set\(|@import/i.test(css);
+
+/**
+ * Parses a message's HTML, which loads nothing and runs nothing, and removes what the frame's sandbox and
+ * CSP don't cover: <link rel=preconnect> reaches the sender's server whatever the CSP says, and a link
+ * can pick its own target. Returns the document and whether it has remote content to show.
+ */
+function parseMail(html, cidMap, allowRemote) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  let hasRemote = false;
+  const cidCss = (css) => css.replace(/(["'(])\s*cid:([^"')\s>]+)/gi, (m, q, cid) => (cidMap.has(cid.toLowerCase()) ? q + cidMap.get(cid.toLowerCase()) : m));
+
+  for (const n of doc.querySelectorAll('*')) {
+    const tag = n.localName;
+    if (tag === 'link' && /\bstylesheet\b/i.test(n.getAttribute('rel'))) {
+      hasRemote = true;
+      if (allowRemote) n.setAttribute('rel', 'stylesheet'); // and not also preconnect
+      else n.remove();
+      continue;
+    }
+    // <animate> and <set> could change a link back after it's been fixed here.
+    if (['link', 'meta', 'base', 'script', 'iframe', 'frame', 'object', 'embed', 'animate', 'set'].includes(tag)) {
+      n.remove();
+      continue;
+    }
+    for (const name of ['src', 'srcset', 'background', 'poster', ...(tag === 'image' ? ['href', 'xlink:href'] : [])]) {
+      const value = n.getAttribute(name)?.trim();
+      if (!value) continue;
+      if (/^cid:/i.test(value)) n.setAttribute(name, cidMap.get(value.slice(4).toLowerCase()) || value);
+      else if (REMOTE_URL.test(value)) hasRemote = true;
+    }
+    if (tag === 'a' || tag === 'area') {
+      n.setAttribute('target', '_blank');
+      n.setAttribute('rel', 'noopener noreferrer');
+      n.removeAttribute('ping');
+    }
+    n.removeAttribute('referrerpolicy');
+    if (n.namespaceURI.endsWith('MathML')) n.removeAttribute('href'); // a link too, in Firefox
+    const style = n.getAttribute('style');
+    if (style) {
+      hasRemote ||= remoteCss(style);
+      if (/cid:/i.test(style)) n.setAttribute('style', cidCss(style));
+    }
+    if (tag === 'style') {
+      hasRemote ||= remoteCss(n.textContent);
+      if (/cid:/i.test(n.textContent)) n.textContent = cidCss(n.textContent);
+    }
+  }
+  return { doc, hasRemote };
+}
 
 function mailFrame(html, cidMap, allowRemote = false) {
   const wrap = el('div');
-  const hasRemote = REMOTE_RE.test(html);
+  const { doc, hasRemote } = parseMail(html, cidMap, allowRemote);
   if (hasRemote && !allowRemote) {
     wrap.append(
       el('div', { class: 'notice' }, 'Remote images are hidden to protect your privacy.', el('button', { class: 'link-btn', text: 'Show images', onclick: () => wrap.replaceWith(mailFrame(html, cidMap, true)) })),
     );
   }
-  const doc = html.replace(/(["'(])\s*cid:([^"')\s>]+)/gi, (m, q, cid) => {
-    const url = cidMap[cid.toLowerCase()];
-    return url ? `${q}${url}` : m;
-  });
   const remote = allowRemote ? ' https: http:' : '';
-  const csp = `default-src 'none'; img-src 'self' data:${remote}; style-src 'unsafe-inline'${remote}; font-src data:${remote}`;
-  const prelude =
-    `<meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank">` +
-    `<style>html,body{margin:0;padding:4px 2px;background:#fff;color:#1b1b1b;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;word-wrap:break-word}img{max-width:100%;height:auto}</style>`;
+  const csp = `default-src 'none'; img-src ${ATTACHMENTS} data:${remote}; style-src 'unsafe-inline'${remote}; font-src data:${remote}`;
+  const base = doc.createElement('style');
+  base.textContent = `html,body{margin:0;padding:4px 2px;background:#fff;color:#1b1b1b;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;word-wrap:break-word}img{max-width:100%;height:auto}`;
+  doc.head.prepend(base);
   const frame = el('iframe', { class: 'mail-frame', title: 'Message', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox' });
-  frame.srcdoc = prelude + doc;
+  // The frame starts out with only its CSP, which lasts as long as the document. The message goes in as
+  // nodes rather than text: parsing it a second time could bring back something that was removed.
+  frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer">`;
   const fit = () => {
     try {
       const d = frame.contentDocument;
@@ -452,6 +528,9 @@ function mailFrame(html, cidMap, allowRemote = false) {
     } catch {}
   };
   frame.addEventListener('load', () => {
+    const d = frame.contentDocument;
+    if (!d) return;
+    d.replaceChild(d.importNode(doc.documentElement, true), d.documentElement);
     fit();
     try {
       new ResizeObserver(fit).observe(frame.contentDocument.body);
@@ -677,7 +756,7 @@ class Composer {
     if (this.mode === 'write' && window.innerWidth > 900) return;
     try {
       const { html } = await api('/api/render', { method: 'POST', body: { markdown: this.textarea.value, draft_id: this.id } });
-      const csp = `default-src 'none'; img-src 'self' data: https:; style-src 'unsafe-inline'`;
+      const csp = `default-src 'none'; img-src ${ATTACHMENTS} data: https:; style-src 'unsafe-inline'`;
       this.frame.srcdoc = `<meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank">${html}`;
     } catch {}
   }

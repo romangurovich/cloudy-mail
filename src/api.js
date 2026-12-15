@@ -24,8 +24,20 @@ import {
 // Attachments are base64-encoded on the wire (+33%); keep the raw total safely under the 25 MiB message cap.
 const MAX_ATTACHMENT_BYTES = 18 * 1024 * 1024;
 const FOLDERS = ['inbox', 'sent', 'drafts', 'archive', 'trash'];
-const LIST_COLUMNS = `id, folder, direction, status, thread_id, from_addr, from_name, to_addrs, subject, snippet,
+// Senders decide how long these are, and a list has many rows, so it gets only as much as it can show.
+const SUMMARY_COLUMNS = `id, folder, direction, status, substr(from_addr, 1, 320) AS from_addr,
+                      substr(from_name, 1, 200) AS from_name, substr(to_addrs, 1, 500) AS to_addrs,
+                      substr(subject, 1, ${MAX_SUBJECT}) AS subject, snippet, dmarc,
                       has_attachments, is_read, is_starred, error_code, created_at`;
+const LIST_COLUMNS = `thread_id, ${SUMMARY_COLUMNS}`;
+// A conversation is sent whole up to this many characters, and the rest of it a message at a time. A
+// Worker has 128 MB, and anyone who has been sent one message can add as many as they like.
+const MAX_THREAD_CHARS = 8_000_000;
+const MAX_THREAD_MESSAGES = 500;
+const ROW_CHARS = [
+  'text_body', 'html_body', 'markdown', 'to_addrs', 'cc_addrs', 'bcc_addrs', 'reply_to', 'refs',
+  'thread_id', 'message_id', 'in_reply_to', 'from_addr', 'from_name', 'subject',
+].map((c) => `COALESCE(length(${c}), 0)`).join(' + ');
 const SAFE_INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']);
 // `id ${IN_IDS}` with JSON.stringify(ids) bound to it. D1 allows only 100 bound parameters per query,
 // so a list of ids goes in as one JSON array.
@@ -151,7 +163,10 @@ async function counts(env) {
 
 async function contacts(env) {
   const { results } = await env.DB.prepare(
-    `SELECT from_addr, from_name, to_addrs, cc_addrs, direction FROM messages
+    `SELECT substr(from_addr, 1, 320) AS from_addr, substr(from_name, 1, 200) AS from_name, direction,
+            CASE WHEN length(to_addrs) <= 5000 THEN to_addrs END AS to_addrs,
+            CASE WHEN length(cc_addrs) <= 5000 THEN cc_addrs END AS cc_addrs
+       FROM messages
       WHERE folder != 'drafts' ORDER BY id DESC LIMIT 1000`,
   ).all();
   const me = env.FROM_EMAIL.toLowerCase();
@@ -172,27 +187,44 @@ async function contacts(env) {
   return json({ contacts: [...seen.values()].sort((x, y) => y.n - x.n).slice(0, 300) });
 }
 
+/**
+ * A message and its conversation, oldest first. Messages beyond the size limit come without their bodies
+ * and marked `partial`; `?only=1` gets one of those in full. `older` counts any that are left out.
+ */
 async function getThread(env, id, url) {
   const msg = await getMessage(env, id);
-  if (url.searchParams.get('mark_read') === '1' && !msg.is_read) {
-    await env.DB.prepare('UPDATE messages SET is_read = 1 WHERE id = ?').bind(id).run();
-    msg.is_read = 1;
+  let rest = [];
+  let older = 0;
+  if (url.searchParams.get('only') !== '1') {
+    const { results } = await env.DB.prepare(
+      `SELECT ${SUMMARY_COLUMNS}, COUNT(*) OVER () AS total, ${ROW_CHARS} AS chars
+         FROM messages WHERE thread_id = ? AND folder != 'drafts' AND id != ? ORDER BY id DESC LIMIT ?`,
+    )
+      .bind(msg.thread_id, id, MAX_THREAD_MESSAGES)
+      .all();
+    rest = results;
+    older = results.length ? results[0].total - results.length : 0;
   }
-  const { results } = await env.DB.prepare(
-    `SELECT * FROM messages WHERE thread_id = ? AND (folder != 'drafts' OR id = ?) ORDER BY id`,
-  )
-    .bind(msg.thread_id, id)
-    .all();
-  const thread = results.length ? results : [msg];
-  const atts = await attachmentsFor(
-    env,
-    thread.map((m) => m.id),
-  );
+
+  // Newest first, since those are the ones that get read.
+  let room = MAX_THREAD_CHARS;
+  const whole = [];
+  for (const m of rest) {
+    room -= m.chars;
+    if (room < 0) break;
+    whole.push(m.id);
+  }
+  const { results: full } = await env.DB.prepare(`SELECT * FROM messages WHERE id ${IN_IDS}`).bind(JSON.stringify(whole)).all();
+  const byId = new Map([msg, ...full].map((m) => [m.id, m]));
+  const thread = [msg, ...rest.map(({ total, chars, ...m }) => byId.get(m.id) || { ...m, partial: true })].sort((a, b) => a.id - b.id);
+
+  const atts = await attachmentsFor(env, [...byId.keys()]);
   for (const m of thread) {
     m.attachments = atts[m.id] || [];
     delete m.raw_key;
+    delete m.fingerprint;
   }
-  return json({ message: thread.find((m) => m.id === id) || msg, thread });
+  return json({ message: msg, thread, older });
 }
 
 async function bulk(env, body) {

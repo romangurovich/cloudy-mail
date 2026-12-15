@@ -55,8 +55,9 @@ export function parseAddressList(value) {
   for (const raw of items) {
     const s = String(raw).trim();
     if (!s) continue;
-    const m = s.match(/<([^>]+)>\s*$/);
-    out.push((m ? m[1] : s).trim());
+    const open = s.endsWith('>') ? s.lastIndexOf('<') : -1;
+    const bare = open < 0 ? '' : s.slice(open + 1, -1).trim();
+    out.push(bare || s);
   }
   return [...new Set(out)];
 }
@@ -94,20 +95,47 @@ export function markdownSnippet(markdown) {
   );
 }
 
+/**
+ * Removes the tags from HTML, keeping line breaks and bullets. One pass from left to right: a sender
+ * controls this input, and a regex that looks ahead from every `<` takes minutes on a hostile message.
+ */
+function stripTags(html) {
+  const closers = { script: /<\/script>/gi, style: /<\/style>/gi, head: /<\/head>/gi };
+  let out = '';
+  let at = 0;
+  const tagStart = /<(?=[a-z/!?])/gi; // any other < is just text
+  for (;;) {
+    tagStart.lastIndex = at;
+    const open = tagStart.exec(html)?.index ?? -1;
+    const end = open < 0 ? -1 : html.indexOf('>', open);
+    if (end < 0) return out + html.slice(at);
+    out += html.slice(at, open);
+    at = end + 1;
+    const [, slash, name] = html.slice(open, Math.min(at, open + 20)).match(/^<(\/?)([a-z][a-z0-9]*)?/i);
+    const tag = (name || '').toLowerCase();
+    if (slash) {
+      if (/^(p|div|h[1-6]|li|tr|blockquote|pre)$/.test(tag)) out += '\n';
+    } else if (tag === 'br') out += '\n';
+    else if (tag === 'li') out += '• ';
+    else if (Object.hasOwn(closers, tag) && closers[tag]) {
+      closers[tag].lastIndex = at;
+      if (closers[tag].test(html)) at = closers[tag].lastIndex;
+      else closers[tag] = null; // never closed, so don't search the rest again
+    }
+  }
+}
+
 export function htmlToText(html) {
-  return String(html || '')
-    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|h[1-6]|li|tr|blockquote|pre)>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '• ')
-    .replace(/<[^>]+>/g, '')
+  return stripTags(String(html || ''))
     .replace(/&nbsp;/g, ' ')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&')
-    .replace(/[ \t]+\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

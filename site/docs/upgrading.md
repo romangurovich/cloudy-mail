@@ -16,7 +16,7 @@ npm install
 npm run deploy
 ```
 
-`npm run deploy` deploys the Worker and then applies any new database migrations. Your settings are in `wrangler.local.jsonc`, which Git ignores, so pulling doesn't touch them.
+`npm run deploy` applies any new database migrations and then deploys the Worker. Your settings are in `wrangler.local.jsonc`, which Git ignores, so pulling doesn't touch them.
 
 If you started with the Deploy button, your copy isn't linked to this repository, so `git pull` won't bring in new versions. Clone this repository instead, copy your `wrangler.local.jsonc` into it, and run `npm install` and `npm run deploy` there. If Workers Builds still deploys your old copy, [disconnect it](/docs/deploy-button/#later-pushes) first.
 

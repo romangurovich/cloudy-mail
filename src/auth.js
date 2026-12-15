@@ -73,13 +73,9 @@ export const accessConfigured = (env) => Boolean(env.ACCESS_TEAM_DOMAIN && env.A
 
 /**
  * Returns { email } for an authenticated request, or null.
- * Fails closed: if Access isn't configured, nobody gets in (except local dev with DEV_BYPASS_AUTH).
+ * Fails closed: if Access isn't configured, nobody gets in. Local development skips this: see dev.js.
  */
 export async function authenticate(request, env) {
-  // Local dev only: set in the git-ignored .dev.vars, which `wrangler deploy` never uploads.
-  // (Host checks don't work here: wrangler dev rewrites the URL to the configured route.)
-  if (env.DEV_BYPASS_AUTH === 'true') return { email: 'dev@localhost' };
-
   const teamDomain = (env.ACCESS_TEAM_DOMAIN || '').replace(/\/+$/, '');
   if (!teamDomain || !env.ACCESS_AUD) return null;
 

@@ -46,7 +46,7 @@ Each of these uses `wrangler.local.jsonc` when it exists, and the template when 
 
 | Command | Does |
 |---|---|
-| `npm run deploy` | Deploys the Worker, then applies new database migrations |
+| `npm run deploy` | Applies new database migrations, then deploys the Worker |
 | `npm run db:migrate` | Applies new database migrations only |
 | `npm run dev` | Runs the app [on your computer](/docs/development/) |
 | `npm run wrangler -- <command>` | Runs any wrangler command against your install, such as `npm run wrangler -- tail` for live logs |
