@@ -35,7 +35,7 @@ This README covers the essentials.
 - A Cloudflare account, with your domain's DNS on Cloudflare.
 - The **Workers Paid** plan ($5/month) to send to any address. On the free plan, Email Service only
   delivers to addresses you've verified. Paid includes 3,000 emails a month, then $0.35 per 1,000.
-- Node.js 20 or newer, for the setup script.
+- Node.js 26 (the current LTS) or newer, for the setup script.
 
 ## Setup
 
@@ -235,6 +235,11 @@ D1 holds at most 2 MB per message, not counting attachments:
 3. Delete the database: `npm run wrangler -- d1 delete <name>`.
 4. Empty the bucket in the dashboard, then delete it: `npm run wrangler -- r2 bucket delete <name>`.
 5. Delete the Access application.
+
+## Contributing
+
+Bug reports, fixes and ideas are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers running it locally and
+opening a pull request.
 
 ## License
 

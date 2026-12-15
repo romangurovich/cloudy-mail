@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/romangurovich/cloudy-mail/security/advisories/new
+    about: Report it privately. Please don't open a public issue.
+  - name: Documentation
+    url: https://cloudy-mail.dev/docs/
+    about: Setup, configuration, upgrading and known limits.
