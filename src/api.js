@@ -172,12 +172,8 @@ async function contacts(env) {
   return json({ contacts: [...seen.values()].sort((x, y) => y.n - x.n).slice(0, 300) });
 }
 
-async function getThread(env, id, url) {
+async function getThread(env, id) {
   const msg = await getMessage(env, id);
-  if (url.searchParams.get('mark_read') === '1' && !msg.is_read) {
-    await env.DB.prepare('UPDATE messages SET is_read = 1 WHERE id = ?').bind(id).run();
-    msg.is_read = 1;
-  }
   const { results } = await env.DB.prepare(
     `SELECT * FROM messages WHERE thread_id = ? AND (folder != 'drafts' OR id = ?) ORDER BY id`,
   )
@@ -643,7 +639,7 @@ export async function handleApi(request, env, user) {
     if (path === '/api/messages' && method === 'GET') return await listMessages(env, url);
     if (path === '/api/messages/bulk' && method === 'POST') return await bulk(env, await readJson(request));
     if (path === '/api/trash/empty' && method === 'POST') return await emptyTrash(env);
-    if (seg[0] === 'messages' && id && seg.length === 2 && method === 'GET') return await getThread(env, id, url);
+    if (seg[0] === 'messages' && id && seg.length === 2 && method === 'GET') return await getThread(env, id);
 
     if (path === '/api/drafts' && method === 'POST') return await createDraft(env, await readJson(request));
     if (seg[0] === 'drafts' && id) {
