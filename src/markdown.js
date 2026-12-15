@@ -73,18 +73,26 @@ export function markdownToText(markdown) {
 // Group 1: <https://…>, <a@b.c> and underscores inside words are fine as they are.
 // Group 2: bare URLs become links by themselves. Anything else matched would start some kind of formatting.
 const INLINE_SYNTAX =
-  /(<(?:https?:\/\/[^\s<>]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)>|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))|((?:https?:\/\/|www\.)[^\s<>\\`[\]]*[^\s<>?!.,:;*_'"~()[\]\\`&])|\\(?=[!-/:-@[-`{-~]|https?:|www\.|$)|[*_`~[<]|&(?=#?\w+;)/giu;
+  /(<(?:https?:\/\/[^\s<>]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)>|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))|((?:https?:\/\/|www\.)[^\s<>\\`[\]]*[^\s<>?!.,:;*_'"~()[\]\\`&])|\\(?=[!-/:-@[-`{-~]|https?:|www\.|$)|[*_`~[<!]|&(?=#?\w+;)/giu;
+
+// Limits on what a sender can make `marked` do. Its time grows with the square of an unbroken run of _ or !
+// and of a bare URL, and it recurses once per level of quoting. Real mail stays far below all three.
+const MAX_PLAIN_MARKS = 100; // _ and ! in one line
+const MAX_BARE_URL = 2000;
+const MAX_QUOTE_DEPTH = 50;
 
 function escapeInline(text) {
+  const dense = text.replace(/[^_!]+/g, '').length > MAX_PLAIN_MARKS;
   return text.replace(INLINE_SYNTAX, (m, keep, url, offset) => {
-    if (keep) return keep;
+    if (keep) return dense && keep[0] === '_' ? keep.replace(/_/g, '\\_') : keep;
+    if (m === '!') return dense ? '\\!' : m;
     // Not \<: if anything swallowed that backslash, the sender's HTML would go live.
     if (m === '<') return '&lt;';
     if (!url) return `\\${m}`;
     // A bare link runs on into any escape that follows it, so unless the URL is plain and stands alone,
     // mark where it ends. <> needs a scheme; www. without one stays text.
-    const glued = /^[^\s<>]*[*_`~[\]\\&<>]/.test(text.slice(offset + m.length));
-    if (!glued && !/[*~]|&#?\w+(?:;|$)/.test(url)) return url;
+    const glued = (dense ? /^[^\s<>]*[*_`~[\]\\&<>!]/ : /^[^\s<>]*[*_`~[\]\\&<>]/).test(text.slice(offset + m.length));
+    if (!glued && url.length <= MAX_BARE_URL && !/[*~]|&#?\w+(?:;|$)/.test(url)) return url;
     return /^www/i.test(url) ? url.replace(/[*_~&:.]/g, '\\$&') : `<${url}>`;
   });
 }
@@ -108,7 +116,7 @@ export function plainToMarkdown(text) {
   let depth = 0;
   for (const line of String(text || '').split(/\r\n|\r|\n/)) {
     const marks = line.match(/^(?:> ?)*/)[0];
-    const d = marks.replace(/ /g, '').length;
+    const d = Math.min(marks.replace(/ /g, '').length, MAX_QUOTE_DEPTH);
     const body = escapeLine(line.slice(marks.length));
     const prefix = '> '.repeat(d);
     // Without a blank line, markdown would pull an answer into the quote above it.
