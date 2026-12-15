@@ -20,6 +20,10 @@ npm run deploy
 
 If you started with the Deploy button, your copy isn't linked to this repository, so `git pull` won't bring in new versions. Clone this repository instead, copy your `wrangler.local.jsonc` into it, and run `npm install` and `npm run deploy` there. If Workers Builds still deploys your old copy, [disconnect it](/docs/deploy-button/#later-pushes) first.
 
+## Hear about new versions
+
+Security fixes and changes that need action are announced as [releases](https://github.com/romangurovich/cloudy-mail/releases). To be notified of each one, open the [repository](https://github.com/romangurovich/cloudy-mail) on GitHub and choose **Watch → Custom → Releases**.
+
 ## Installs that kept settings in `wrangler.jsonc`
 
 Early versions stored your settings in `wrangler.jsonc`. Run setup once to move them:
