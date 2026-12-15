@@ -16,7 +16,7 @@ approach first.
 
 ## Run it locally
 
-You need Node.js 22.12 or newer. You don't need a Cloudflare account, and nothing you send is delivered.
+You need Node.js 26 (the current LTS) or newer. You don't need a Cloudflare account, and nothing you send is delivered.
 
 ```bash
 git clone https://github.com/<you>/cloudy-mail   # your fork

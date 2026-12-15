@@ -10,7 +10,7 @@ Cloudy Mail is a mail client for one address on your own domain. It's a single C
 - **A Cloudflare account, with your domain's DNS on Cloudflare.** The address you want to use has to be on that domain.
 - **The Workers Paid plan,** $5 a month, to send to any address. On the free plan, Email Service only delivers to addresses you've verified. See [Limits and cost](/docs/limits/).
 - **R2 turned on in your account.** R2 has a free tier, but Cloudflare asks you to [subscribe to it once](https://developers.cloudflare.com/r2/get-started/) in the dashboard before you can create a bucket.
-- **Node.js 20 or newer,** for the setup script.
+- **Node.js 26 (the current LTS) or newer,** for the setup script.
 
 ## Choose a way to install
 
