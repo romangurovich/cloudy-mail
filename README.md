@@ -236,6 +236,11 @@ D1 holds at most 2 MB per message, not counting attachments:
 4. Empty the bucket in the dashboard, then delete it: `npm run wrangler -- r2 bucket delete <name>`.
 5. Delete the Access application.
 
+## Contributing
+
+Bug reports, fixes and ideas are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers running it locally and
+opening a pull request.
+
 ## License
 
 [MIT](LICENSE)

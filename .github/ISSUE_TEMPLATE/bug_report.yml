@@ -1,0 +1,51 @@
+name: Bug report
+description: Something doesn't work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Leave out your own address, hostname, Cloudflare IDs and mail, including in screenshots and logs.
+
+        For a security problem, [report it privately](https://github.com/romangurovich/cloudy-mail/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected, and any error text.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If one message causes it, include a small made-up message that does the same.
+      placeholder: |
+        1. Open a conversation
+        2. Click …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - Reading or organizing mail
+        - Writing or sending mail
+        - Receiving mail
+        - Setup, deploying or upgrading
+        - Local development
+        - Website or documentation
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The commit you're running, from `git rev-parse --short HEAD`, or when you last upgraded.
+  - type: input
+    id: environment
+    attributes:
+      label: Browser or Node.js version
+      description: The browser and device for a problem in the app, or `node --version` for setup and deploys.
