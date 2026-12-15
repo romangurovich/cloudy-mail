@@ -11,10 +11,10 @@
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "dev": "node scripts/wrangler.mjs dev",
-    "deploy": "node scripts/wrangler.mjs deploy && npm run db:migrate",
+    "deploy": "node scripts/deploy.mjs",
     "db:migrate": "node scripts/wrangler.mjs d1 migrations apply DB --remote",
     "db:migrate:local": "node scripts/wrangler.mjs d1 migrations apply DB --local",
-    "check": "node --check src/index.js && node --check public/app.js && node --check scripts/setup.mjs && node --check scripts/wrangler.mjs",
+    "check": "node --check src/index.js && node --check public/app.js && node --check scripts/setup.mjs && node --check scripts/wrangler.mjs && node --check scripts/deploy.mjs",
     "wrangler": "node scripts/wrangler.mjs",
     "site:build": "node site/build.mjs",
     "site:dev": "npm run site:build && wrangler dev --config site/wrangler.jsonc",

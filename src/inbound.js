@@ -70,6 +70,34 @@ export async function resolveThread(env, inReplyTo, refs) {
   return row?.thread_id ?? null;
 }
 
+const IDENTITY_HEADERS = new Set([
+  'from', 'sender', 'reply-to', 'to', 'cc', 'subject', 'date', 'in-reply-to', 'references',
+  'content-type', 'content-transfer-encoding', 'content-disposition',
+]);
+const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/**
+ * Identifies a message by what it says. A Message-ID alone isn't enough: anyone who has seen one can send
+ * other mail under it, and the real message would then be skipped as a redelivery. Headers that servers
+ * add on the way, such as Received, differ between deliveries and are left out.
+ */
+async function fingerprintOf(raw, headers) {
+  const bytes = new Uint8Array(raw);
+  let body = bytes.length;
+  for (let i = bytes.indexOf(10); i >= 0; i = bytes.indexOf(10, i + 1)) {
+    const next = bytes[i + 1] === 13 ? i + 2 : i + 1;
+    if (bytes[next] === 10) {
+      body = next + 1;
+      break;
+    }
+  }
+  const identity = JSON.stringify([
+    hex(await crypto.subtle.digest('SHA-256', bytes.subarray(body))),
+    ...headers.filter((h) => IDENTITY_HEADERS.has(h.key)).map((h) => [h.key, h.value]),
+  ]);
+  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity)));
+}
+
 /**
  * Parses and stores one inbound message with its attachments, all or nothing: redeliveries are skipped
  * once the row exists, so it must never exist without the rest. Returns the new row id, or the existing
@@ -80,8 +108,10 @@ export async function storeInbound(env, raw, envelope = {}) {
   // Clipped here as well as in fitRow, so a redelivery is still recognised.
   const messageId = clipBytes(bareId(parsed.messageId) || `local-${crypto.randomUUID()}@${idDomain(env)}`, MAX_HEADER_BYTES);
 
-  const existing = await env.DB.prepare(`SELECT id FROM messages WHERE direction = 'in' AND message_id = ?`)
-    .bind(messageId)
+  const fingerprint = await fingerprintOf(raw, parsed.headers || []);
+
+  const existing = await env.DB.prepare(`SELECT id FROM messages WHERE direction = 'in' AND message_id = ? AND fingerprint = ?`)
+    .bind(messageId, fingerprint)
     .first();
   if (existing) return existing.id;
 
@@ -123,14 +153,15 @@ export async function storeInbound(env, raw, envelope = {}) {
   }));
 
   const insertMessage = env.DB.prepare(
-    `INSERT INTO messages (folder, direction, status, thread_id, message_id, in_reply_to, refs,
+    `INSERT INTO messages (folder, direction, status, thread_id, message_id, fingerprint, in_reply_to, refs,
                            from_addr, from_name, to_addrs, cc_addrs, reply_to, subject, snippet,
                            text_body, html_body, raw_key, has_attachments, is_read, created_at, updated_at)
-     VALUES ('inbox', 'in', 'ok', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+     VALUES ('inbox', 'in', 'ok', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
   )
     .bind(
       row.thread_id,
       row.message_id,
+      fingerprint,
       row.in_reply_to,
       row.refs,
       row.from_addr,
@@ -150,11 +181,11 @@ export async function storeInbound(env, raw, envelope = {}) {
   // One statement however many files there are: D1 limits the queries per delivery.
   const insertFiles = env.DB.prepare(
     `INSERT INTO attachments (message_id, r2_key, filename, content_type, size, disposition, content_id)
-     SELECT (SELECT id FROM messages WHERE direction = 'in' AND message_id = ?),
+     SELECT (SELECT id FROM messages WHERE direction = 'in' AND message_id = ? AND fingerprint = ?),
             value ->> 'r2_key', value ->> 'filename', value ->> 'content_type', value ->> 'size',
             value ->> 'disposition', value ->> 'content_id'
        FROM json_each(?) ORDER BY key`,
-  ).bind(messageId, JSON.stringify(files));
+  ).bind(messageId, fingerprint, JSON.stringify(files));
 
   const keys = [];
   const put = (key, content, contentType) => {
@@ -169,8 +200,10 @@ export async function storeInbound(env, raw, envelope = {}) {
   } catch (err) {
     // Look before deleting: the rows may have been written with only the reply lost, or the same message
     // may have been delivered twice at once. If the lookup fails too, the objects are kept.
-    const saved = await env.DB.prepare(`SELECT id, raw_key FROM messages WHERE direction = 'in' AND message_id = ?`)
-      .bind(messageId)
+    const saved = await env.DB.prepare(
+      `SELECT id, raw_key FROM messages WHERE direction = 'in' AND message_id = ? AND fingerprint = ?`,
+    )
+      .bind(messageId, fingerprint)
       .first();
     if (saved?.raw_key !== rawKey) {
       await env.MAIL.delete(keys).catch((e) => console.error('Failed to clean up after an unstored message:', e));

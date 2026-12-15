@@ -15,7 +15,7 @@ Everything runs in one Cloudflare Worker with two entry points. `fetch` serves t
 3. The original `.eml` file and the attachments go to R2. The headers, text and HTML go to D1.
 4. If `FORWARD_TO` is set, the Worker forwards the message there.
 
-Messages are stored before they're forwarded, so a forward that fails never loses a stored message. If a message can't be stored and there's nowhere to forward it, the delivery fails, which tells the sending server to try again. A message that's delivered twice is stored once, because the Worker checks its Message-ID.
+Messages are stored before they're forwarded, so a forward that fails never loses a stored message. If a message can't be stored and there's nowhere to forward it, the delivery fails, which tells the sending server to try again. A message that's delivered twice is stored once, because the Worker checks its Message-ID and contents.
 
 ## Sending
 

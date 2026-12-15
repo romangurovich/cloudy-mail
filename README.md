@@ -189,8 +189,9 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
   open inline; everything else downloads.
 - Every request that changes data must be same-origin and carry an `X-Requested-With` header.
 - Incoming mail is stored before it's forwarded. A message and its attachments are stored together or
-  not at all, and storage is idempotent on Message-ID, so redeliveries aren't duplicated. A failed forward (for example, an unverified destination) never
-  loses a message that was stored.
+  not at all. Redeliveries aren't duplicated: they're recognised by Message-ID and contents together, so
+  other mail that reuses a Message-ID can't displace the real message. A failed forward (for example, an
+  unverified destination) never loses a message that was stored.
 
 ## Local development
 

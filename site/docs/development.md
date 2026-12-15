@@ -45,7 +45,7 @@ Content-Type: text/plain; charset=utf-8
 The notes are ready.
 ```
 
-Give each test message its own `Message-ID`. One that's already stored is ignored.
+A message that's already stored, with the same `Message-ID` and contents, is ignored.
 
 ## Send a test message
 
