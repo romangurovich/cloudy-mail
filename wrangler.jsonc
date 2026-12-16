@@ -33,7 +33,9 @@
     // Cloudflare Access: your team domain (https://<team>.cloudflareaccess.com) and the
     // application's AUD tag. The app stays locked until both are set. `npm run setup` fills these.
     "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "",
+    // What AI agents connected to /mcp may do: "full", "draft" (no sending), "read" or "off".
+    "MCP_ACCESS": "full"
   },
 
   "observability": { "enabled": true }

@@ -72,7 +72,8 @@ async function verifyAccessJwt(token, teamDomain, aud) {
 export const accessConfigured = (env) => Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD);
 
 /**
- * Returns { email } for an authenticated request, or null.
+ * Returns { email } for an authenticated request, or null. It comes from a person signing in, an agent they
+ * connected with Managed OAuth, or a service token: Access adds the same kind of token for each.
  * Fails closed: if Access isn't configured, nobody gets in. Local development skips this: see dev.js.
  */
 export async function authenticate(request, env) {
@@ -84,7 +85,8 @@ export async function authenticate(request, env) {
 
   try {
     const payload = await verifyAccessJwt(token, teamDomain, env.ACCESS_AUD);
-    return { email: payload.email || payload.sub };
+    // A service token has no email, only its client ID.
+    return { email: payload.email || payload.common_name || payload.sub };
   } catch (err) {
     console.warn('Access JWT rejected:', err.message);
     return null;

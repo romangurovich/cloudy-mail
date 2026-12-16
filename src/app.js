@@ -1,5 +1,6 @@
 import { handleApi } from './api.js';
 import { handleEmail } from './inbound.js';
+import { handleMcp } from './mcp.js';
 
 const page = (status, title, body) =>
   new Response(
@@ -54,6 +55,7 @@ async function respond(request, env, { ready, authenticate }) {
 
   const url = new URL(request.url);
   if (url.pathname.startsWith('/api/')) return handleApi(request, env, user);
+  if (url.pathname === '/mcp') return handleMcp(request, env, user);
   return env.ASSETS.fetch(request);
 }
 

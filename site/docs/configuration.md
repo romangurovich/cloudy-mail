@@ -15,6 +15,7 @@ After you edit the file, run `npm run deploy`. If GitHub Actions deploys for you
 | `APP_NAME` | Name shown in the app's header and the browser tab |
 | `ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com` |
 | `ACCESS_AUD` | The Access application's AUD tag. The app stays locked until this and the team domain are set. |
+| `MCP_ACCESS` | What [AI agents](/docs/agents/#choose-what-agents-may-do) may do: `full`, `draft`, `read` or `off`. It's `full` if you leave it out. |
 
 To change your address, run `npm run setup` instead of editing `FROM_EMAIL`. The address is also part of the routing rule and of the Worker's permission to send.
 

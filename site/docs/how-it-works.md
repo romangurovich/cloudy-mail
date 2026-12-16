@@ -40,12 +40,14 @@ There's no framework, and the client has no build step.
 | `src/index.js` | Entry point: the app behind the Access check |
 | `src/app.js` | `fetch` checks who is asking, then serves the API or the app. `email` takes incoming mail. |
 | `src/api.js` | JSON API: messages, conversations, drafts, attachments, sending, search and contacts |
+| `src/mcp.js` | [MCP server](/docs/agents/) for AI agents, on top of the same API |
 | `src/inbound.js` | Parses incoming mail with `postal-mime`, threads it, stores it, then forwards it |
 | `src/markdown.js` | Turns Markdown into email-safe HTML and plain text, using `marked` |
 | `src/auth.js` | Checks the Cloudflare Access token |
 | `public/` | The client, in plain JavaScript |
 | `migrations/` | Database schema |
 | `scripts/setup.mjs` | The setup script |
+| `test/` | Tests for the MCP server and the Access check |
 | `.github/workflows/ci.yml` | Checks pull requests and, once turned on, deploys `main` |
 | `site/` | This website |
 

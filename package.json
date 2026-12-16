@@ -14,17 +14,21 @@
     "deploy": "node scripts/deploy.mjs",
     "db:migrate": "node scripts/wrangler.mjs d1 migrations apply DB --remote",
     "db:migrate:local": "node scripts/wrangler.mjs d1 migrations apply DB --local",
-    "check": "node --check src/index.js && node --check src/dev.js && node --check src/app.js && node --check public/app.js && node --check scripts/setup.mjs && node --check scripts/wrangler.mjs && node --check scripts/deploy.mjs",
+    "test": "node --test test/*.test.js",
+    "check": "node --check src/index.js && node --check src/dev.js && node --check src/app.js && node --check src/mcp.js && node --check public/app.js && node --check scripts/setup.mjs && node --check scripts/wrangler.mjs && node --check scripts/deploy.mjs",
     "wrangler": "node scripts/wrangler.mjs",
     "site:build": "node site/build.mjs",
     "site:dev": "npm run site:build && wrangler dev --config site/wrangler.jsonc",
     "site:deploy": "npm run site:build && wrangler deploy --config site/wrangler.jsonc"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
     "marked": "^18.4.0",
-    "postal-mime": "^4.2.1"
+    "postal-mime": "^4.2.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
     "wrangler": "^4.171.1"
   },
   "cloudflare": {
@@ -43,6 +47,9 @@
       },
       "ACCESS_AUD": {
         "description": "Leave blank for now: run `npm run setup` afterwards. The Access application's AUD tag. The mailbox stays locked until it's set."
+      },
+      "MCP_ACCESS": {
+        "description": "What AI agents you connect may do: `full`, `draft` (everything but send), `read` or `off`."
       }
     }
   },

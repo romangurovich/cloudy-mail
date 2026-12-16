@@ -40,11 +40,12 @@ receive a test message, and the [README](README.md#how-it-works) says what each 
 
 ## Open a pull request
 
-There's no automated test suite yet, so try your change in the running app and say what you tested. Then
-run the same checks as the pull request:
+The tests only cover the MCP server and the Access check, so try your change in the running app and say what
+you tested. Then run the same checks as the pull request:
 
 ```bash
 npm run check
+npm test
 npm run wrangler -- deploy --dry-run   # bundles the Worker, uploads nothing
 npm run site:build                     # if you changed site/ or src/markdown.js
 ```

@@ -10,6 +10,8 @@ It fails closed. If the Access settings are missing, the app refuses everyone. N
 
 Access is the only lock, and the mailbox has no separate user accounts. Anyone your Access policy allows can read, send and delete all the mail.
 
+AI agents come in the same way. The MCP server at `/mcp` is behind the same check, and no agent can connect until you turn on Managed OAuth or make a service token for it. Mail can contain text meant to mislead an agent, so read [Stay in control](/docs/agents/#stay-in-control) before you connect one.
+
 ## Mail is treated as untrusted
 
 - **No scripts.** HTML messages open in a sandboxed `iframe` that doesn't allow scripts.
@@ -20,7 +22,7 @@ Access is the only lock, and the mailbox has no separate user accounts. Anyone y
 
 ## Changes have to come from the app
 
-Every request that changes something needs an `X-Requested-With` header, which another website can't add without permission the app never gives. Requests that the browser labels as cross-origin are refused as well.
+Every request that changes something needs an `X-Requested-With` header, which another website can't add without permission the app never gives. Requests that the browser labels as cross-origin are refused as well. The MCP server refuses anything sent from another website too.
 
 The app's pages also have a content security policy, and other websites can't show them in a frame.
 
