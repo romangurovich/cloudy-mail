@@ -30,7 +30,7 @@ Forwarding includes the message's text and its attachments. It doesn't include t
 
 Press `/` to search senders, recipients, subjects and message text. Results come from every folder except Trash.
 
-Conversations are grouped by the `In-Reply-To` and `References` headers. Tick several to archive, trash or mark them together. After archiving or trashing you have a few seconds to choose **Undo**.
+Conversations are grouped by the `In-Reply-To` and `References` headers. Tick several to archive, trash or mark them together. In a folder, that covers all of a conversation's messages in that folder. Search results and Starred list single messages, so there it covers only the ones you tick. After archiving or trashing you have a few seconds to choose **Undo**.
 
 Mail stays in Trash until you delete it. Nothing empties it for you. Choose **Delete forever** or **Empty trash**, then click again to confirm. That also removes the stored original and its attachments.
 
