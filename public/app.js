@@ -228,15 +228,19 @@ function openFromList(m) {
 function renderBulk() {
   const sel = [...state.selected];
   const f = state.folder;
+  // Folder lists show a conversation per row. Search, Drafts and Starred show single messages.
+  const grouped = !state.q && f !== 'drafts' && f !== 'starred';
+  const scope = grouped ? 'conversation' : 'message';
+  const opts = { scope, what: sel.length > 1 ? `${sel.length} ${grouped ? 'conversations' : 'messages'}` : '' };
   const b = (text, fn, cls = 'btn') => el('button', { class: cls, text, onclick: fn });
   const buttons = [];
   if (sel.length) {
-    if (!['archive', 'trash', 'drafts'].includes(f)) buttons.push(b('Archive', () => move(sel, 'archive')));
-    if (f === 'archive' || f === 'trash') buttons.push(b('Move back', () => move(sel, 'restore')));
-    if (f !== 'trash' && f !== 'drafts') buttons.push(b('Trash', () => move(sel, 'trash')));
-    if (f === 'trash' || f === 'drafts') buttons.push(confirmButton(f === 'drafts' ? 'Discard' : 'Delete forever', () => move(sel, 'delete')));
+    if (!['archive', 'trash', 'drafts'].includes(f)) buttons.push(b('Archive', () => move(sel, 'archive', opts)));
+    if (f === 'archive' || f === 'trash') buttons.push(b('Move back', () => move(sel, 'restore', opts)));
+    if (f !== 'trash' && f !== 'drafts') buttons.push(b('Trash', () => move(sel, 'trash', opts)));
+    if (f === 'trash' || f === 'drafts') buttons.push(confirmButton(f === 'drafts' ? 'Discard' : 'Delete forever', () => move(sel, 'delete', opts)));
     if (f !== 'drafts') {
-      buttons.push(b('Read', () => setFlags(sel, 'read')), b('Unread', () => setFlags(sel, 'unread')));
+      buttons.push(b('Read', () => setFlags(sel, 'read', scope)), b('Unread', () => setFlags(sel, 'unread', scope)));
     }
   } else if (f === 'trash' && state.messages.length) {
     buttons.push(confirmButton('Empty trash', emptyTrash));
@@ -266,8 +270,19 @@ function confirmButton(label, fn, cls = 'btn danger') {
   return btn;
 }
 
-async function setFlags(ids, action) {
-  await api('/api/messages/bulk', { method: 'POST', body: { ids, action } });
+/** Returns the ids of the messages that changed: with the `conversation` scope, more than it was given. */
+async function bulk(ids, action, scope) {
+  const changed = [];
+  // The API takes up to 500 at a time.
+  for (let i = 0; i < ids.length; i += 500) {
+    const r = await api('/api/messages/bulk', { method: 'POST', body: { ids: ids.slice(i, i + 500), action, scope } });
+    changed.push(...r.ids);
+  }
+  return changed;
+}
+
+async function setFlags(rowIds, action, scope) {
+  const ids = await bulk(rowIds, action, scope);
   const patch = { read: { is_read: 1, thread_read: 1 }, unread: { is_read: 0, thread_read: 0 }, star: { is_starred: 1 }, unstar: { is_starred: 0 } }[action];
   for (const m of state.messages) if (ids.includes(m.id)) Object.assign(m, patch);
   if (state.thread) for (const m of state.thread) if (ids.includes(m.id)) Object.assign(m, patch);
@@ -276,13 +291,14 @@ async function setFlags(ids, action) {
   refreshCounts();
 }
 
-async function move(ids, action) {
-  await api('/api/messages/bulk', { method: 'POST', body: { ids, action } });
+/** `what` says what was moved, when it's more than one thing. */
+async function move(ids, action, { scope, what = '' } = {}) {
+  const moved = await bulk(ids, action, scope);
   const labels = { archive: 'Archived', trash: 'Moved to Trash', restore: 'Moved back', delete: 'Deleted' };
-  const undo = action === 'archive' || action === 'trash' ? { label: 'Undo', fn: () => move(ids, 'restore') } : null;
-  toast(`${labels[action]} ${ids.length > 1 ? `${ids.length} conversations` : ''}`.trim(), undo);
+  const undo = moved.length && (action === 'archive' || action === 'trash') ? { label: 'Undo', fn: () => move(moved, 'restore', { what }) } : null;
+  toast(`${labels[action]} ${what}`.trim(), undo);
   for (const id of ids) state.selected.delete(id);
-  const closing = ids.includes(state.openId);
+  const closing = ids.includes(state.openId) || moved.includes(state.openId);
   await loadList({ quiet: true });
   refreshCounts();
   if (closing) go(base());

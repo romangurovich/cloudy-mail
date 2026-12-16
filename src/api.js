@@ -227,19 +227,31 @@ async function getThread(env, id, url) {
   return json({ message: msg, thread, older });
 }
 
+/**
+ * Applies an action to messages. With `scope: 'conversation'` each id stands for its row in a folder list:
+ * that message and the older ones of its conversation in the same folder. Anything newer arrived after the
+ * list was loaded, so it's left alone, and so are other drafts, since discarding one can't be undone.
+ * Returns the ids it changed, which is what Undo has to put back.
+ */
 async function bulk(env, body) {
   const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter(Number.isInteger).slice(0, 500);
   if (!ids.length) throw new HttpError(400, 'No messages selected.');
   const { results: rows } = await env.DB.prepare(
-    `SELECT id, folder, direction, status, raw_key FROM messages WHERE id ${IN_IDS}`,
+    body.scope === 'conversation'
+      ? `SELECT DISTINCT t.id, t.folder, t.direction, t.status, t.raw_key
+           FROM messages m JOIN messages t ON t.thread_id = m.thread_id AND t.folder = m.folder AND t.id <= m.id
+          WHERE m.id ${IN_IDS} AND (t.id = m.id OR t.folder != 'drafts')`
+      : `SELECT id, folder, direction, status, raw_key FROM messages WHERE id ${IN_IDS}`,
   )
     .bind(JSON.stringify(ids))
     .all();
-  const set = (sql, list = rows) =>
-    list.length &&
-    env.DB.prepare(`UPDATE messages SET ${sql}, updated_at = ? WHERE id ${IN_IDS}`)
-      .bind(now(), JSON.stringify(list.map((r) => r.id)))
-      .run();
+  const changed = [];
+  const set = async (sql, list = rows) => {
+    if (!list.length) return;
+    const listIds = list.map((r) => r.id);
+    await env.DB.prepare(`UPDATE messages SET ${sql}, updated_at = ? WHERE id ${IN_IDS}`).bind(now(), JSON.stringify(listIds)).run();
+    changed.push(...listIds);
+  };
 
   switch (body.action) {
     case 'read':
@@ -255,12 +267,12 @@ async function bulk(env, body) {
       await set('is_starred = 0');
       break;
     case 'archive':
-      await set(`folder = 'archive'`, rows.filter((r) => r.folder !== 'drafts'));
+      await set(`folder = 'archive'`, rows.filter((r) => r.folder !== 'drafts' && r.folder !== 'archive'));
       break;
     case 'trash':
       // Drafts are discarded outright; everything else goes to Trash.
       await deleteMessages(env, rows.filter((r) => r.folder === 'drafts'));
-      await set(`folder = 'trash'`, rows.filter((r) => r.folder !== 'drafts'));
+      await set(`folder = 'trash'`, rows.filter((r) => r.folder !== 'drafts' && r.folder !== 'trash'));
       break;
     case 'restore': // back to where it naturally lives
       await set(`folder = 'inbox'`, rows.filter((r) => r.direction === 'in' && r.folder !== 'drafts'));
@@ -272,7 +284,7 @@ async function bulk(env, body) {
     default:
       throw new HttpError(400, 'Unknown action.');
   }
-  return json({ ok: true });
+  return json({ ok: true, ids: changed });
 }
 
 async function emptyTrash(env) {
