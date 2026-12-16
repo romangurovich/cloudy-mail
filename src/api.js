@@ -227,11 +227,20 @@ async function getThread(env, id, url) {
   return json({ message: msg, thread, older });
 }
 
+// Which messages may be put back in each folder.
+const RESTORABLE = {
+  inbox: (r) => r.direction === 'in',
+  sent: (r) => r.direction === 'out' && r.status === 'ok',
+  archive: () => true,
+  trash: () => true,
+};
+
 /**
  * Applies an action to messages. With `scope: 'conversation'` each id stands for its row in a folder list:
  * that message and the older ones of its conversation in the same folder. Anything newer arrived after the
  * list was loaded, so it's left alone, and so are other drafts, since discarding one can't be undone.
- * Returns the ids it changed, which is what Undo has to put back.
+ * Returns the messages it changed and the folder each was in, which is what Undo has to put back. Undo is
+ * `restore` with that `folder`; without one, mail goes back to Inbox or Sent.
  */
 async function bulk(env, body) {
   const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter(Number.isInteger).slice(0, 500);
@@ -248,9 +257,10 @@ async function bulk(env, body) {
   const changed = [];
   const set = async (sql, list = rows) => {
     if (!list.length) return;
-    const listIds = list.map((r) => r.id);
-    await env.DB.prepare(`UPDATE messages SET ${sql}, updated_at = ? WHERE id ${IN_IDS}`).bind(now(), JSON.stringify(listIds)).run();
-    changed.push(...listIds);
+    await env.DB.prepare(`UPDATE messages SET ${sql}, updated_at = ? WHERE id ${IN_IDS}`)
+      .bind(now(), JSON.stringify(list.map((r) => r.id)))
+      .run();
+    changed.push(...list.map(({ id, folder }) => ({ id, folder })));
   };
 
   switch (body.action) {
@@ -274,17 +284,21 @@ async function bulk(env, body) {
       await deleteMessages(env, rows.filter((r) => r.folder === 'drafts'));
       await set(`folder = 'trash'`, rows.filter((r) => r.folder !== 'drafts' && r.folder !== 'trash'));
       break;
-    case 'restore': // back to where it naturally lives
-      await set(`folder = 'inbox'`, rows.filter((r) => r.direction === 'in' && r.folder !== 'drafts'));
-      await set(`folder = 'sent'`, rows.filter((r) => r.direction === 'out' && r.status === 'ok'));
+    case 'restore': {
+      const folders = body.folder == null ? ['inbox', 'sent'] : [body.folder];
+      for (const f of folders) {
+        if (typeof f !== 'string' || !Object.hasOwn(RESTORABLE, f)) throw new HttpError(400, "Messages can't be restored to that folder.");
+        await set(`folder = '${f}'`, rows.filter((r) => r.folder !== 'drafts' && RESTORABLE[f](r)));
+      }
       break;
+    }
     case 'delete': // permanent; only from Trash or Drafts
       await deleteMessages(env, rows.filter((r) => r.folder === 'trash' || r.folder === 'drafts'));
       break;
     default:
       throw new HttpError(400, 'Unknown action.');
   }
-  return json({ ok: true, ids: changed });
+  return json({ ok: true, changed });
 }
 
 async function emptyTrash(env) {

@@ -59,7 +59,7 @@ async function api(path, { method = 'GET', body, form } = {}) {
 let toastTimer;
 function toast(text, action) {
   const t = $('toast');
-  t.replaceChildren(el('span', { text }), action ? el('button', { text: action.label, onclick: () => { t.hidden = true; action.fn(); } }) : null);
+  t.replaceChildren(el('span', { text }), ...(action ? [el('button', { text: action.label, onclick: () => { t.hidden = true; action.fn(); } })] : []));
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), action ? 7000 : 3500);
@@ -270,19 +270,19 @@ function confirmButton(label, fn, cls = 'btn danger') {
   return btn;
 }
 
-/** Returns the ids of the messages that changed: with the `conversation` scope, more than it was given. */
-async function bulk(ids, action, scope) {
+/** Returns the messages that changed, each with the folder it was in. The `conversation` scope can change more than `ids`. */
+async function bulk(ids, action, { scope, folder } = {}) {
   const changed = [];
   // The API takes up to 500 at a time.
   for (let i = 0; i < ids.length; i += 500) {
-    const r = await api('/api/messages/bulk', { method: 'POST', body: { ids: ids.slice(i, i + 500), action, scope } });
-    changed.push(...r.ids);
+    const r = await api('/api/messages/bulk', { method: 'POST', body: { ids: ids.slice(i, i + 500), action, scope, folder } });
+    changed.push(...r.changed);
   }
   return changed;
 }
 
 async function setFlags(rowIds, action, scope) {
-  const ids = await bulk(rowIds, action, scope);
+  const ids = (await bulk(rowIds, action, { scope })).map((m) => m.id);
   const patch = { read: { is_read: 1, thread_read: 1 }, unread: { is_read: 0, thread_read: 0 }, star: { is_starred: 1 }, unstar: { is_starred: 0 } }[action];
   for (const m of state.messages) if (ids.includes(m.id)) Object.assign(m, patch);
   if (state.thread) for (const m of state.thread) if (ids.includes(m.id)) Object.assign(m, patch);
@@ -293,12 +293,25 @@ async function setFlags(rowIds, action, scope) {
 
 /** `what` says what was moved, when it's more than one thing. */
 async function move(ids, action, { scope, what = '' } = {}) {
-  const moved = await bulk(ids, action, scope);
+  const moved = await bulk(ids, action, { scope });
   const labels = { archive: 'Archived', trash: 'Moved to Trash', restore: 'Moved back', delete: 'Deleted' };
-  const undo = moved.length && (action === 'archive' || action === 'trash') ? { label: 'Undo', fn: () => move(moved, 'restore', { what }) } : null;
+  const undo = moved.length && (action === 'archive' || action === 'trash') ? { label: 'Undo', fn: () => undoMove(moved, what) } : null;
   toast(`${labels[action]} ${what}`.trim(), undo);
+  await afterMove([...ids, ...moved.map((m) => m.id)]);
+}
+
+/** Puts each message back in the folder it was in. */
+async function undoMove(moved, what) {
+  for (const folder of new Set(moved.map((m) => m.folder))) {
+    await bulk(moved.filter((m) => m.folder === folder).map((m) => m.id), 'restore', { folder });
+  }
+  toast(`Moved back ${what}`.trim());
+  await afterMove(moved.map((m) => m.id));
+}
+
+async function afterMove(ids) {
   for (const id of ids) state.selected.delete(id);
-  const closing = ids.includes(state.openId) || moved.includes(state.openId);
+  const closing = ids.includes(state.openId);
   await loadList({ quiet: true });
   refreshCounts();
   if (closing) go(base());
