@@ -26,6 +26,8 @@ This README covers the essentials.
 - **Search, bulk actions with undo, keyboard shortcuts,** contact autocomplete and live unread counts.
 - **Keep your current inbox:** optionally forward every incoming message to Gmail or another
   address, so Cloudy Mail runs alongside it.
+- **AI agents:** a built-in [MCP](https://modelcontextprotocol.io) server lets agents such as Duet or Claude
+  read, organise and write your mail, as far as you allow.
 - **Private by default:** Cloudflare Access protects the app, and the Worker also checks the Access
   JWT. Incoming HTML renders in a sandboxed iframe with no scripts. Remote images (tracking pixels)
   are blocked until you click "Show images".
@@ -123,6 +125,7 @@ wrangler command against it.
 | `APP_NAME` | Name shown in the header and tab |
 | `ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com` |
 | `ACCESS_AUD` | The Access application's AUD tag. The app stays locked until it and the team domain are set. |
+| `MCP_ACCESS` | What AI agents may do: `full` (the default), `draft` (everything but send), `read` or `off` |
 
 One setting is a Worker secret instead, so it never lands in a file:
 
@@ -133,6 +136,23 @@ One setting is a Worker secret instead, so it never lands in a file:
 **Upgrading from an older install** that kept its settings in `wrangler.jsonc`: run `npm run setup`
 once. It copies your settings into `wrangler.local.jsonc` and moves `FORWARD_TO` to a secret. Then
 restore the template with `git checkout wrangler.jsonc`.
+
+## Connecting an AI agent
+
+The Worker is also an MCP server, at `https://<your hostname>/mcp` (Streamable HTTP). It's behind the same
+Access application as the app, so let the agent in there first, in one of two ways:
+
+- **Managed OAuth**, for agents that can open a sign-in page: edit the application, and turn on **Managed
+  OAuth** under **Advanced settings**. If the agent runs on its own website, add its callback address to
+  **Allowed redirect URIs**.
+- **A service token**, for agents that only take headers: create one under **Service credentials**, add a
+  policy to the application with the action **Service Auth** that includes it, and give the agent the
+  `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers.
+
+Agents can search, read, organise, draft and send. They can't delete mail for good, except drafts. Anyone
+can send you mail that tries to give your agent orders, so have it ask you before it uses `send_draft`, or
+set `MCP_ACCESS` to `draft` and send its drafts yourself. The
+[documentation](https://cloudy-mail.dev/docs/agents/) has the details.
 
 ## Deploying on merge
 
@@ -174,12 +194,14 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
 | `src/index.js` | Entry point: the app behind the Access check. `src/dev.js` is the same without sign-in, for `npm run dev` only. |
 | `src/app.js` | `fetch` (access check, then API or static UI, plus security headers) and `email` |
 | `src/api.js` | JSON API: messages, threads, drafts, attachments, sending, search, contacts |
+| `src/mcp.js` | MCP server for AI agents, on top of the same API |
 | `src/inbound.js` | Parses incoming mail (`postal-mime`), threads it, stores it, then forwards it |
 | `src/markdown.js` | Markdown → email-safe HTML (`marked` plus inlined styles) |
 | `src/auth.js` | Cloudflare Access JWT verification (signature, issuer, audience, expiry) |
 | `public/` | The client (`index.html`, `app.js`, `app.css`), plain JS with no build step |
 | `migrations/` | D1 schema |
 | `scripts/setup.mjs` | The setup script, with no dependencies beyond wrangler |
+| `test/` | Tests for the MCP server and the Access check |
 | `.github/workflows/ci.yml` | Checks pull requests and, once turned on, deploys `main` |
 | `site/` | The website at cloudy-mail.dev, deployed separately ([details](site/README.md)) |
 
@@ -190,7 +212,8 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
   open inline; everything else downloads.
 - The app's own pages have a Content Security Policy and can't be framed by other sites.
 - Mail whose `From` address failed the sending domain's DMARC check is marked as possibly forged.
-- Every request that changes data must be same-origin and carry an `X-Requested-With` header.
+- Every request that changes data must be same-origin and carry an `X-Requested-With` header. The MCP
+  server refuses requests from other websites.
 - Incoming mail is stored before it's forwarded. A message and its attachments are stored together or
   not at all. Redeliveries aren't duplicated: they're recognised by Message-ID and contents together, so
   other mail that reuses a Message-ID can't displace the real message. A failed forward (for example, an

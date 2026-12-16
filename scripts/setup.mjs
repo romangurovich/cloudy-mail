@@ -173,7 +173,9 @@ ${cfg.accountId ? `  "account_id": ${j(cfg.accountId)},\n` : ''}
     "FROM_NAME": ${j(cfg.displayName)},
     "APP_NAME": ${j(cfg.appName)},
     "ACCESS_TEAM_DOMAIN": ${j(cfg.teamDomain)},
-    "ACCESS_AUD": ${j(cfg.aud)}
+    "ACCESS_AUD": ${j(cfg.aud)},
+    // What AI agents connected to /mcp may do: "full", "draft" (no sending), "read" or "off".
+    "MCP_ACCESS": ${j(cfg.mcpAccess)}
   },
 
   "observability": { "enabled": true }
@@ -264,6 +266,7 @@ async function main() {
     appName: v.APP_NAME || 'Cloudy Mail',
     teamDomain: v.ACCESS_TEAM_DOMAIN || '',
     aud: v.ACCESS_AUD || '',
+    mcpAccess: v.MCP_ACCESS || 'full',
     // Already-configured projects keep their resources; fresh ones name them after the Worker.
     dbName: (existing.d1_databases?.[0]?.database_id && existing.d1_databases[0].database_name) || worker,
     dbId: existing.d1_databases?.[0]?.database_id || null,
@@ -424,7 +427,11 @@ async function main() {
 
   /* --- Done ---------------------------------------------------------------------------------------- */
   const check = (await waitForDns(hostname, 6)) ? await fetch(`https://${hostname}/`, { redirect: 'manual' }).catch(() => null) : null;
-  const guarded = check && check.status >= 300 && check.status < 400 && /cloudflareaccess\.com/.test(check.headers.get('location') || '');
+  // With Managed OAuth on (for AI agents), Access answers a script like this one with a 401 and not a redirect.
+  const guarded =
+    check &&
+    ((check.status >= 300 && check.status < 400 && /cloudflareaccess\.com/.test(check.headers.get('location') || '')) ||
+      (check.status === 401 && check.headers.has('www-authenticate')));
   console.log(`\n${green(bold('Done.'))} Open ${bold(`https://${hostname}`)} and sign in with ${loginEmail || 'your Access login'}.`);
   if (check && !guarded) warn(`https://${hostname} answered without an Access redirect (HTTP ${check.status}). Check the Access application's hostname.`);
   if (!check) info(dim('(The hostname isn\'t reachable from here yet. New custom domains can take a minute or two.)'));

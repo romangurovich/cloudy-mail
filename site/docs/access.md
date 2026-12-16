@@ -16,6 +16,8 @@ Wrangler can't create Access applications, so you do this part in the dashboard.
 
 > Everyone your policy allows can read and send all the mail in this mailbox. Only include people you'd give your password to.
 
+To let an AI agent in as well, see [Connect an AI agent](/docs/agents/).
+
 ## Give the tag to Cloudy Mail
 
 Paste it when setup asks. If setup isn't running, pass it as a flag:

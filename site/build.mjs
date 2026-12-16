@@ -23,7 +23,7 @@ const DEPLOY = `https://deploy.workers.cloudflare.com/?url=${REPO}`;
 
 const NAV = [
   ['Get started', ['index', 'setup', 'deploy-button', 'access']],
-  ['Use it', ['using']],
+  ['Use it', ['using', 'agents']],
   ['Run it', ['configuration', 'deploy-on-merge', 'upgrading', 'uninstall']],
   ['Reference', ['how-it-works', 'security', 'limits', 'development']],
 ];

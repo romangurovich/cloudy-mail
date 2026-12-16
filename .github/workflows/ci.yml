@@ -32,6 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npm test
       # Bundles the Worker with the template config, which catches broken imports. Uploads nothing.
       - run: npm run wrangler -- deploy --dry-run
 

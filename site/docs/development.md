@@ -47,13 +47,27 @@ A message that's already stored, with the same `Message-ID` and contents, is ign
 
 Nothing is delivered. Wrangler prints each outgoing message and writes its parts under `.wrangler/tmp/email/`.
 
+## Connect an agent
+
+The MCP server is at `http://localhost:8787/mcp`, also without sign-in. To try its tools by hand:
+
+```bash
+npx @modelcontextprotocol/inspector
+```
+
 ## Check your changes
 
 ```bash
 npm run check
 ```
 
-That checks the JavaScript for syntax errors. Pull requests also bundle the Worker without deploying it:
+That checks the JavaScript for syntax errors. The tests cover the MCP server and the Access check, with local copies of the database and bucket:
+
+```bash
+npm test
+```
+
+Pull requests also bundle the Worker without deploying it:
 
 ```bash
 npm run wrangler -- deploy --dry-run
