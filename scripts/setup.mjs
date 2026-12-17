@@ -108,7 +108,44 @@ function wrangler(argList, { interactive = false, allowFail = false, config = fa
     if (out) console.error(dim(out.trim().split('\n').slice(-15).join('\n')));
     fail(`wrangler ${argList.join(' ')} failed.`);
   }
-  return { ok: r.status === 0, out };
+  return { ok: r.status === 0, out, stdout: interactive ? '' : strip(r.stdout || '') };
+}
+
+const findDatabase = (name) => JSON.parse(wrangler(['d1', 'list', '--json']).out.replace(/^[^[]*/, '')).find((d) => d.name === name);
+
+/** The address a deployed Worker sends as: null if there's no such Worker, '' if it isn't a Cloudy Mail. */
+function deployedAddress(worker) {
+  const json = (argList) => {
+    const r = wrangler([...argList, '--name', worker, '--json'], { allowFail: true });
+    if (r.ok) return JSON.parse(r.stdout.slice(r.stdout.indexOf('{')));
+    if (/code: 10007/.test(r.out)) return null; // "This Worker does not exist on your account."
+    console.error(dim(r.out.trim()));
+    return fail(`Couldn't check whether the Worker "${worker}" already exists.`);
+  };
+  const deployment = json(['deployments', 'status']);
+  if (!deployment) return null;
+  const version = json(['versions', 'view', deployment.versions[0].version_id]);
+  return version?.resources?.bindings?.find((b) => b.name === 'FROM_EMAIL')?.text?.toLowerCase() || '';
+}
+
+/**
+ * A fresh clone doesn't know about other installs in the account. Under the same Worker name it would deploy
+ * over one and share its database, so stop unless it's the same mailbox (say, from the Deploy button).
+ */
+async function checkNameIsFree(worker, address) {
+  const current = deployedAddress(worker);
+  if (current === address) return ok(`Found your existing install (Worker "${worker}").`);
+  if (current) warn(`The Worker "${worker}" already exists. It's the mailbox for ${current}.`);
+  else if (current === '') warn(`A Worker named "${worker}" already exists, and it doesn't look like Cloudy Mail.`);
+  else if (findDatabase(worker)) warn(`There's no Worker named "${worker}", but there is a database with that name.`);
+  else return;
+  if (current !== null) info(`Going on would replace it with the mailbox for ${address}, using the database and bucket named "${worker}" if they exist.`);
+  else info(`Going on would keep the mail for ${address} in that database, along with anything already there.`);
+  // --yes alone isn't enough: the name may only be the default. Passing --worker as well says it's meant.
+  const goOn = args.yes ? Boolean(args.worker) : await confirm('Use it anyway?', false);
+  if (!goOn) {
+    fail(`Nothing was changed. For a separate mailbox, pick another name: npm run setup -- --worker ${worker}-2${args.yes ? `\n  To use this one anyway, add --worker ${worker}.` : ''}`);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -273,6 +310,7 @@ async function main() {
     bucket: (existing.d1_databases?.[0]?.database_id && existing.r2_buckets?.[0]?.bucket_name) || worker,
   };
   ok(`${displayName} <${address}> at https://${hostname} ${dim(`(Worker "${worker}")`)}`);
+  if (!existsSync(CONFIG) && !cfg.dbId) await checkNameIsFree(worker, address);
 
   /* --- 3. Sending ---------------------------------------------------------------------------------- */
   step(`Email Sending for ${domain}`);
@@ -331,8 +369,7 @@ async function main() {
   /* --- 5. Storage ---------------------------------------------------------------------------------- */
   step('Storage (D1 database + R2 bucket)');
   if (!cfg.dbId) {
-    const dbs = JSON.parse(wrangler(['d1', 'list', '--json']).out.replace(/^[^[]*/, ''));
-    const found = dbs.find((d) => d.name === cfg.dbName);
+    const found = findDatabase(cfg.dbName);
     if (found) {
       cfg.dbId = found.uuid;
       ok(`Using existing database ${cfg.dbName}.`);

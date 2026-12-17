@@ -35,7 +35,7 @@ Except for the 18 MB cap, which Cloudy Mail sets to stay under the message size 
 
 ## What it doesn't do
 
-- **More than one address.** Each install sends and receives as a single address. Everyone who can sign in shares the same mailbox.
+- **More than one address.** Each install sends and receives as a single address. Everyone who can sign in shares the same mailbox. For a separate one, [install it again](/docs/setup/#adding-a-separate-mailbox).
 - **Other mail apps.** There's no IMAP, POP or SMTP access. You use it in a browser.
 - **Notifications.** New mail shows up while the app is open in a tab. To get alerts on your phone, forward copies to an inbox that sends them.
 - **Spam filtering.** There's no spam folder in the app.
