@@ -40,6 +40,7 @@ If you set a forwarding address that Cloudflare hasn't verified yet, it emails t
 - **Your domain receives mail somewhere else.** The script lists the current MX records and warns that Email Routing would replace them. The default answer is no.
 - **Your domain has no DMARC record.** Cloudflare will add one with `p=reject`. Mail from your domain that isn't signed by Cloudflare, or by another service with DKIM, will then be rejected.
 - **Your address already has a routing rule.** The script shows where mail goes today before it switches the rule to the Worker.
+- **The Worker's name is taken.** In a fresh clone, if there's already a Worker or a database with that name, the script tells you which mailbox it belongs to. The default answer is no. If it's the mailbox you're setting up, such as one from the [Deploy button](/docs/deploy-button/), it carries on without asking.
 
 ## Flags
 
@@ -64,7 +65,7 @@ npm run setup -- --yes --address you@example.com --display-name "Your Name" \
   --hostname mail.example.com --forward-to you@gmail.com --access-aud <aud>
 ```
 
-> **`--yes` also agrees to the warnings.** If your domain receives mail somewhere else, it switches the MX records without asking. Add `--skip-receive` to prevent that.
+> **`--yes` also agrees to the warnings.** If your domain receives mail somewhere else, it switches the MX records without asking. Add `--skip-receive` to prevent that. The one exception is a Worker name that's taken: it stops, unless you also pass `--worker`.
 
 ## Running it again
 
@@ -75,3 +76,18 @@ npm run setup -- --forward-to new@example.net
 ```
 
 If a step fails with an authentication error, your wrangler login may be older than Email Service. Run `npx wrangler login` and try again.
+
+## Adding a separate mailbox
+
+Each install is one mailbox. For another address with its own mail and its own sign-in, install Cloudy Mail again in a new folder, under another Worker name:
+
+```bash
+git clone https://github.com/romangurovich/cloudy-mail cloudy-mail-2
+cd cloudy-mail-2
+npm install
+npm run setup -- --worker cloudy-mail-2
+```
+
+Give it a hostname of its own, and its own [Access application](/docs/access/) that only lets in the people who should read that mailbox. The address can be on the same domain as your first one.
+
+Keep the two folders. Each has its own `wrangler.local.jsonc`, and you [upgrade](/docs/upgrading/) each install from its own folder.

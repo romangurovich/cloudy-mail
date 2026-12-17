@@ -79,6 +79,9 @@ Before it changes anything risky, it stops and asks first:
   `p=reject`.
 - **Existing rules:** if your address already has a routing rule, it shows you where mail goes today
   before switching it to the Worker.
+- **Existing installs:** if a fresh clone would reuse the Worker or database of another mailbox, it tells
+  you which one. For a second, separate mailbox, clone into a new folder and run
+  `npm run setup -- --worker cloudy-mail-2`.
 
 It's safe to run again. Each run checks what's already in place and only changes what's missing. For
 scripted runs, pass `--yes` and flags (`npm run setup -- --help`):
