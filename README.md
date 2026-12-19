@@ -37,6 +37,9 @@ This README covers the essentials.
 - A Cloudflare account, with your domain's DNS on Cloudflare.
 - The **Workers Paid** plan ($5/month) to send to any address. On the free plan, Email Service only
   delivers to addresses you've verified. Paid includes 3,000 emails a month, then $0.35 per 1,000.
+- R2 turned on in your account. It has a free tier, but Cloudflare asks you to
+  [subscribe to it once](https://developers.cloudflare.com/r2/get-started/) in the dashboard. Setup
+  checks, and waits while you do it.
 - Node.js 26 (the current LTS) or newer, for the setup script.
 
 ## Setup
