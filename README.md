@@ -41,7 +41,8 @@ This README covers the essentials.
 - R2 turned on in your account. It has a free tier, but Cloudflare asks you to
   [subscribe to it once](https://developers.cloudflare.com/r2/get-started/) in the dashboard. Setup
   checks, and waits while you do it.
-- Node.js 26 (the current LTS) or newer, for the setup script.
+- Node.js 26 (the current LTS) or newer. `npm install` brings everything else, including Cloudflare's
+  command-line tool, [`cf`](https://developers.cloudflare.com/cf/).
 
 ## Setup
 
@@ -59,24 +60,22 @@ The setup script asks four questions:
 3. The hostname for the app, e.g. `mail.example.com`.
 4. An optional address to forward copies to.
 
-It writes your answers to `wrangler.local.jsonc`, which is gitignored, so your address, hostname and
+It writes your answers to `mailbox.local.json`, which is gitignored, so your address, hostname and
 database id stay out of the repo and `git pull` never conflicts. The forwarding address is stored as
 a Worker secret, not in any file. Then it takes care of these steps:
 
 | Step | How |
 |---|---|
-| Log in to Cloudflare | `wrangler login` |
-| Turn on **Email Sending** for your domain (SPF, DKIM and bounce records) | `wrangler email sending enable` |
-| Turn on **Email Routing** for your domain | `wrangler email routing enable` |
-| Create the **D1 database** and **R2 bucket**, and apply the schema | `wrangler d1` / `wrangler r2` |
-| Deploy the Worker to your hostname | `wrangler deploy` |
-| Store the forwarding address | `wrangler secret put FORWARD_TO` |
-| Route your address to the Worker | `wrangler email routing rules` |
-| Protect the app with **Cloudflare Access** | `cf zero-trust access applications create`, then `wrangler deploy` again |
+| Log in to Cloudflare | `cf auth login` |
+| Turn on **Email Sending** for your domain (SPF, DKIM and bounce records) | `cf email-sending subdomains create` |
+| Turn on **Email Routing** for your domain | `cf email-routing enable` |
+| Create the **D1 database** and **R2 bucket**, and apply the schema | `cf d1` / `cf r2` |
+| Deploy the Worker to your hostname | `cf deploy` |
+| Store the forwarding address | `cf workers secrets update FORWARD_TO` |
+| Route your address to the Worker | `cf email-routing rules` |
+| Protect the app with **Cloudflare Access** | `cf zero-trust access applications create`, then `cf deploy` again |
 
-Wrangler can't manage Access, so for that step the script uses [`cf`](https://developers.cloudflare.com/cf/),
-Cloudflare's newer command-line tool. npm downloads it when it's needed, and it has its own sign-in. The
-script asks who to let in (you, unless you say otherwise) and removes that sign-in when it's done.
+The script asks who to let in through Access: you, unless you say otherwise.
 
 Before it changes anything risky, it stops and asks first:
 
@@ -100,24 +99,23 @@ npm run setup -- --yes --address you@example.com --display-name "Your Name" \
   --hostname mail.example.com --forward-to you@gmail.com
 ```
 
-Without a terminal, `cf` can't sign in through a browser. Set `CLOUDFLARE_API_TOKEN`, or make the Access
-application yourself and pass `--access-aud <aud>`.
+Without a terminal, nobody can approve a sign-in in the browser. Run `npx cf auth login` beforehand, or set
+`CLOUDFLARE_API_TOKEN`.
 
 ### Using the Deploy button instead
 
-The button forks this repo, then creates and deploys the Worker, database and bucket. Leave the
-`ACCESS_*` fields blank, because the app has no Access application to point at yet. Then clone your fork
-and run `npm install && npm run setup` to finish the email and Access steps. Until Access is set up,
-the app shows an "almost ready" page and refuses every request.
+The button forks this repo, then creates and deploys the Worker, database and bucket. It doesn't ask for your
+address or apply the database schema, so clone your fork and run `npm install && npm run setup` to finish. If
+you gave the Worker another name than `cloudy-mail`, add it: `npm run setup -- --worker <name>`. Until Access is
+set up, the app shows an "almost ready" page and refuses every request.
 
-The button also sets up Workers Builds, which deploys each push with the tracked `wrangler.jsonc`. If
-you'd rather it used your settings, commit `wrangler.local.jsonc` to your fork (keep the fork private)
-and set the build's deploy command to `npm run deploy`. Otherwise deploy from your machine with
-`npm run deploy`.
+The button also sets up Workers Builds, which deploys each push with the default settings, not yours. Disconnect
+it and deploy from your machine with `npm run deploy`. Or commit `mailbox.local.json` to your fork (keep the
+fork private) and set the build's deploy command to `npm run deploy`.
 
 ### Doing the Access step by hand
 
-If you'd rather not use `cf`, answer `n` when setup offers to create the Access application:
+If you'd rather do it yourself, answer `n` when setup offers to create the Access application:
 
 1. In the Cloudflare dashboard, go to **Zero Trust → Access controls → Applications → Add an
    application → Self-hosted**. The first time, it asks you to pick a team name and the free plan.
@@ -125,34 +123,39 @@ If you'd rather not use `cf`, answer `n` when setup offers to create the Access 
 3. Add a policy: **Allow** → Include → **Emails** → your email.
 4. Copy the **Application Audience (AUD) Tag**. It's on the application, under Additional settings.
 
-Then set `ACCESS_TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`) and `ACCESS_AUD` in
-`wrangler.local.jsonc` and run `npm run deploy`. Or give the tag to `npm run setup -- --access-aud <aud>`.
+Then give the tag to `npm run setup -- --access-aud <aud>`. Or set `accessTeamDomain`
+(`https://<team>.cloudflareaccess.com`) and `accessAud` in `mailbox.local.json` and run `npm run deploy`.
 
 ## Configuration
 
-Your install's settings live in `wrangler.local.jsonc` under `vars`. `npm run setup` writes it, and
-it's gitignored. The tracked `wrangler.jsonc` is only the template. The npm scripts (`dev`, `deploy`,
-`db:migrate`) use the local file when it exists, and `npm run wrangler -- <command>` runs any other
-wrangler command against it.
+Your install's settings live in `mailbox.local.json`. `npm run setup` writes it, and it's gitignored. Every
+command uses it: `cloudflare.config.ts`, which is the same for everyone, reads your settings from it. After you
+edit it, run `npm run deploy`.
 
-| Variable | Meaning |
+| Setting | Meaning |
 |---|---|
-| `FROM_EMAIL` | The address you send and receive as |
-| `FROM_NAME` | Display name on outgoing mail |
-| `APP_NAME` | Name shown in the header and tab |
-| `ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com` |
-| `ACCESS_AUD` | The Access application's AUD tag. The app stays locked until it and the team domain are set. |
-| `MCP_ACCESS` | What AI agents may do: `full` (the default), `draft` (everything but send), `read` or `off` |
+| `address` | The address you send and receive as |
+| `displayName` | Display name on outgoing mail |
+| `appName` | Name shown in the header and tab |
+| `hostname` | Where the app is served |
+| `accessTeamDomain` | `https://<team>.cloudflareaccess.com` |
+| `accessAud` | The Access application's AUD tag. The app stays locked until it and the team domain are set. |
+| `mcpAccess` | What AI agents may do: `full` (the default), `draft` (everything but send), `read` or `off` |
+
+The rest say which Worker, account, database and bucket are yours. For anything else, run `cf` itself, such as
+`npx cf observability tail --worker <name>` for live logs.
 
 One setting is a Worker secret instead, so it never lands in a file:
 
 | Secret | Meaning |
 |---|---|
-| `FORWARD_TO` | Optional. Forward every incoming message here as well. Must be a verified Email Routing destination. Set it with `npm run setup -- --forward-to <address>` or `npm run wrangler -- secret put FORWARD_TO`. `--forward-to none` removes it. |
+| `FORWARD_TO` | Optional. Forward every incoming message here as well. Must be a verified Email Routing destination. Set it with `npm run setup -- --forward-to <address>`. `--forward-to none` removes it. |
 
-**Upgrading from an older install** that kept its settings in `wrangler.jsonc`: run `npm run setup`
-once. It copies your settings into `wrangler.local.jsonc` and moves `FORWARD_TO` to a secret. Then
-restore the template with `git checkout wrangler.jsonc`.
+**Upgrading from an install that used Wrangler:** your `wrangler.local.jsonc` still works. Sign in once with
+`npx cf auth login`, because `cf` doesn't share Wrangler's sign-in, then deploy as before. The next
+`npm run setup` writes your settings to `mailbox.local.json`, and the old file isn't used any more. Changes
+you made to it by hand, beyond the settings above, aren't carried over. If your settings are still in
+`wrangler.jsonc`, see [Upgrading](https://cloudy-mail.dev/docs/upgrading/).
 
 ## Connecting an AI agent
 
@@ -168,7 +171,7 @@ Access application as the app, so let the agent in there first, in one of two wa
 
 Agents can search, read, organise, draft and send. They can't delete mail for good, except drafts. Anyone
 can send you mail that tries to give your agent orders, so have it ask you before it uses `send_draft`, or
-set `MCP_ACCESS` to `draft` and send its drafts yourself. The
+set `mcpAccess` to `draft` and send its drafts yourself. The
 [documentation](https://cloudy-mail.dev/docs/agents/) has the details.
 
 ## Deploying on merge
@@ -176,7 +179,7 @@ set `MCP_ACCESS` to `draft` and send its drafts yourself. The
 `.github/workflows/ci.yml` checks every pull request. It can also deploy `main` and apply new
 migrations after each merge. That part is off until you turn it on:
 
-1. Run `npm run setup` first, so the Worker and `wrangler.local.jsonc` exist.
+1. Run `npm run setup` first, so the Worker and `mailbox.local.json` exist.
 2. In the Cloudflare dashboard, go to **Account API tokens → Create Token** and pick the **Edit
    Cloudflare Workers** template. Add **D1: Edit**, which the template leaves out. Limit the token to
    your account and your domain.
@@ -186,13 +189,14 @@ migrations after each merge. That part is off until you turn it on:
 ```bash
 gh secret set CLOUDFLARE_API_TOKEN
 gh secret set CLOUDFLARE_ACCOUNT_ID
-gh secret set WRANGLER_LOCAL_CONFIG < wrangler.local.jsonc
+gh secret set MAILBOX_SETTINGS < mailbox.local.json
 gh variable set DEPLOY_ON_MERGE --body true
 ```
 
-The workflow deploys with the config in `WRANGLER_LOCAL_CONFIG`, not the file on your machine. After
-changing `wrangler.local.jsonc`, by hand or with `npm run setup`, set that secret again, or the next
-merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't affected by deploys.
+The workflow deploys with the settings in `MAILBOX_SETTINGS`, not the file on your machine. After
+changing `mailbox.local.json`, by hand or with `npm run setup`, set that secret again, or the next
+merge puts the old settings back. A `WRANGLER_LOCAL_CONFIG` secret from an older install works until
+`MAILBOX_SETTINGS` exists. Worker secrets such as `FORWARD_TO` aren't affected by deploys.
 
 ## How it works
 
@@ -215,9 +219,11 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
 | `src/inbound.js` | Parses incoming mail (`postal-mime`), threads it, stores it, then forwards it |
 | `src/markdown.js` | Markdown → email-safe HTML (`marked` plus inlined styles) |
 | `src/auth.js` | Cloudflare Access JWT verification (signature, issuer, audience, expiry) |
-| `public/` | The client (`index.html`, `app.js`, `theme.js`, `app.css`), plain JS with no build step |
+| `public/` | The client (`index.html`, `app.js`, `theme.js`, `app.css`), plain JS that's served as it is |
 | `migrations/` | D1 schema |
-| `scripts/setup.mjs` | The setup script, with no dependencies beyond wrangler |
+| `cloudflare.config.ts` | The Worker's config, for `cf`. `vite.config.js` is for the Vite build that `cf` runs. |
+| `scripts/settings.mjs` | Reads `mailbox.local.json`, and has the defaults |
+| `scripts/setup.mjs` | The setup script, with no dependencies beyond `cf` |
 | `test/` | Tests for the MCP server and the Access check |
 | `.github/workflows/ci.yml` | Checks pull requests and, once turned on, deploys `main` |
 | `site/` | The website at cloudy-mail.dev, deployed separately ([details](site/README.md)) |
@@ -246,12 +252,12 @@ npm run dev
 Simulate incoming mail:
 
 ```bash
-curl -X POST 'http://localhost:8787/cdn-cgi/handler/email?from=a@example.org&to=you@example.com' \
+curl -X POST 'http://localhost:8787/cdn-cgi/local/email?from=a@example.org&to=you@example.com' \
   --data-binary @message.eml
 ```
 
-Locally nothing is delivered. Wrangler prints each outgoing message and writes its parts under
-`.wrangler/tmp/email/`.
+Locally nothing is delivered. `cf` prints each outgoing message and writes its parts under
+`.cloudflare/tmp/email/`.
 
 ## Limits
 
@@ -271,9 +277,9 @@ D1 holds at most 2 MB per message, not counting attachments:
 ## Uninstall
 
 1. Point your address's Email Routing rule back to an email destination, or delete the rule.
-2. Delete the Worker: `npm run wrangler -- delete`.
-3. Delete the database: `npm run wrangler -- d1 delete <name>`.
-4. Empty the bucket in the dashboard, then delete it: `npm run wrangler -- r2 bucket delete <name>`.
+2. Delete the Worker: `npx cf workers delete <name>`.
+3. Delete the database: `npx cf d1 delete <databaseId>`, with the ID from `mailbox.local.json`.
+4. Empty the bucket in the dashboard, then delete it: `npx cf r2 buckets delete <name>`.
 5. Delete the Access application.
 
 ## Contributing

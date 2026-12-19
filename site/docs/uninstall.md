@@ -8,19 +8,19 @@ description: Send your mail somewhere else first, then remove the Worker and its
 2. **Delete the Worker.**
 
     ```bash
-    npm run wrangler -- delete
+    npx cf workers delete <name>
     ```
 
-3. **Delete the database.** Its name is in `wrangler.local.jsonc`, under `d1_databases`.
+3. **Delete the database.** Its ID is `databaseId` in `mailbox.local.json`. The names of the Worker and the bucket are there too.
 
     ```bash
-    npm run wrangler -- d1 delete <name>
+    npx cf d1 delete <id>
     ```
 
 4. **Empty the bucket, then delete it.** Cloudflare only deletes empty buckets. Open the bucket in the dashboard and choose **Empty** in its settings. Then run:
 
     ```bash
-    npm run wrangler -- r2 bucket delete <name>
+    npx cf r2 buckets delete <name>
     ```
 
 5. **Delete the Access application** in Zero Trust, under **Access controls → Applications**.

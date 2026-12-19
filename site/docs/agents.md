@@ -41,7 +41,7 @@ CF-Access-Client-Secret: <client secret>
 
 ## Choose what agents may do
 
-Set `MCP_ACCESS` in `wrangler.local.jsonc`, under `vars`, then run `npm run deploy`. It applies to every agent.
+Set `mcpAccess` in `mailbox.local.json`, then run `npm run deploy`. It applies to every agent.
 
 | Setting | Agents can |
 |---|---|

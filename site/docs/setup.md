@@ -16,20 +16,22 @@ Check that you have [what you need](/docs/#what-you-need), then run:
 
 If your Cloudflare login has more than one account, it also asks which one to use.
 
-Your answers go in `wrangler.local.jsonc`. Git ignores that file, so your address, hostname and database id stay out of the repository and `git pull` never conflicts. The forwarding address is stored as a Worker secret, not in a file.
+Your answers go in `mailbox.local.json`. Git ignores that file, so your address, hostname and database id stay out of the repository and `git pull` never conflicts. The forwarding address is stored as a Worker secret, not in a file.
 
 ## What it does
 
+Setup uses Cloudflare's command-line tool, [`cf`](https://developers.cloudflare.com/cf/), which `npm install` brings along. The first time, it prints a link and a code, and you approve the sign-in in your browser.
+
 | Step | With |
 |---|---|
-| Logs in to Cloudflare | `wrangler login` |
-| Turns on Email Sending for your domain, which adds SPF, DKIM and bounce records | `wrangler email sending enable` |
-| Turns on Email Routing for your domain, which adds MX and SPF records | `wrangler email routing enable` |
-| Creates the D1 database and the R2 bucket | `wrangler d1`, `wrangler r2` |
-| Applies the database schema and deploys the Worker to your hostname | `wrangler deploy` |
-| Stores the forwarding address, if you gave one | `wrangler secret put FORWARD_TO` |
-| Routes your address to the Worker | `wrangler email routing rules` |
-| Connects Cloudflare Access | `cf zero-trust access applications create`, then `wrangler deploy` again. See [Cloudflare Access](/docs/access/). |
+| Logs in to Cloudflare | `cf auth login` |
+| Turns on Email Sending for your domain, which adds SPF, DKIM and bounce records | `cf email-sending subdomains create` |
+| Turns on Email Routing for your domain, which adds MX and SPF records | `cf email-routing enable` |
+| Creates the D1 database and the R2 bucket | `cf d1`, `cf r2` |
+| Applies the database schema and deploys the Worker to your hostname | `cf d1 migrations apply`, `cf deploy` |
+| Stores the forwarding address, if you gave one | `cf workers secrets update FORWARD_TO` |
+| Routes your address to the Worker | `cf email-routing rules` |
+| Connects Cloudflare Access | `cf zero-trust access applications create`, then `cf deploy` again. See [Cloudflare Access](/docs/access/). |
 
 New sending records usually take 5 to 15 minutes to work. Until then, sending fails with `E_EMAIL_SENDING_NOT_READY`.
 
@@ -67,7 +69,7 @@ npm run setup -- --yes --address you@example.com --display-name "Your Name" \
   --hostname mail.example.com --forward-to you@gmail.com
 ```
 
-Without a terminal, such as in CI, nobody can approve a sign-in in the browser. Set `CLOUDFLARE_API_TOKEN` to a token that [can manage Access](/docs/access/#use-an-api-token), or pass `--access-aud`.
+Without a terminal, such as in CI, nobody can approve a sign-in in the browser. Set `CLOUDFLARE_API_TOKEN` to a token that [can also manage Access](/docs/access/#use-an-api-token). If it can't, pass `--access-aud`.
 
 > **`--yes` also agrees to the warnings.** If your domain receives mail somewhere else, it switches the MX records without asking. Add `--skip-receive` to prevent that. The one exception is a Worker name that's taken: it stops, unless you also pass `--worker`.
 
@@ -85,7 +87,7 @@ Each run checks what's already in place and only changes what's missing, so you 
 npm run setup -- --forward-to new@example.net
 ```
 
-If a step fails with an authentication error, your wrangler login may be older than Email Service. Run `npx wrangler login` and try again.
+If a step fails with an authentication error, your `cf` sign-in may be missing a permission. Run `npx cf auth login` and try again.
 
 ## Adding a separate mailbox
 
@@ -100,4 +102,4 @@ npm run setup -- --worker cloudy-mail-2
 
 Give it a hostname of its own, and its own [Access application](/docs/access/) that only lets in the people who should read that mailbox. The address can be on the same domain as your first one.
 
-Keep the two folders. Each has its own `wrangler.local.jsonc`, and you [upgrade](/docs/upgrading/) each install from its own folder.
+Keep the two folders. Each has its own `mailbox.local.json`, and you [upgrade](/docs/upgrading/) each install from its own folder.

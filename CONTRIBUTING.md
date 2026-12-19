@@ -31,7 +31,7 @@ receive a test message, and the [README](README.md#how-it-works) says what each 
 
 ## Make a change
 
-- The client in `public/` is plain JavaScript with no build step.
+- The client in `public/` is plain JavaScript, served as it is.
 - Treat everything in an incoming message as hostile: its HTML, headers, addresses and file names.
 - To change the database, add a new numbered file in `migrations/`. Don't edit an existing one, because
   installs have already applied it. Migrations run before the new code is deployed, so the old code has
@@ -46,8 +46,8 @@ you tested. Then run the same checks as the pull request:
 ```bash
 npm run check
 npm test
-npm run wrangler -- deploy --dry-run   # bundles the Worker, uploads nothing
-npm run site:build                     # if you changed site/ or src/markdown.js
+npx cf deploy --dry-run   # builds the Worker, uploads nothing
+npm run site:build        # if you changed site/ or src/markdown.js
 ```
 
 Keep each pull request to one change, and add a screenshot if it changes how something looks.

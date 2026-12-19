@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { getPlatformProxy } from 'wrangler';
+import { Miniflare } from 'miniflare';
 import { createApp } from '../src/app.js';
 import { storeInbound } from '../src/inbound.js';
 
@@ -13,25 +13,36 @@ const ORIGIN = 'https://mail.example.com';
 const ME = 'you@example.com';
 const app = createApp({ ready: () => true, authenticate: async (r) => (r.headers.has('x-stranger') ? null : { email: ME }) });
 
-let proxy;
+let miniflare;
 let env;
 let outbox; // what the Worker gave to Email Service
 
 before(async () => {
-  proxy = await getPlatformProxy({ configPath: 'wrangler.jsonc', persist: false });
+  // A local D1 database and R2 bucket in memory. Miniflare wants a Worker to give them to, so it gets an empty one.
+  miniflare = new Miniflare({
+    workers: [{
+      config: {
+        name: 'test',
+        compatibilityDate: '2026-12-01',
+        env: { DB: { type: 'd1', id: 'test' }, MAIL: { type: 'r2', name: 'test' } },
+        manifest: { mainModule: 'index.js', modules: { 'index.js': { type: 'esm', contents: 'export default {}' } } },
+      },
+    }],
+  });
+  const local = await miniflare.getBindings();
   for (const file of readdirSync('migrations').sort()) {
     const sql = readFileSync(`migrations/${file}`, 'utf8').replace(/--.*$/gm, '');
-    for (const statement of sql.split(';')) if (statement.trim()) await proxy.env.DB.prepare(statement).run();
+    for (const statement of sql.split(';')) if (statement.trim()) await local.DB.prepare(statement).run();
   }
   outbox = [];
   env = {
-    DB: proxy.env.DB,
+    DB: local.DB,
     MAIL: {
-      get: (key) => proxy.env.MAIL.get(key),
-      delete: (keys) => proxy.env.MAIL.delete(keys),
+      get: (key) => local.MAIL.get(key),
+      delete: (keys) => local.MAIL.delete(keys),
       // Outside the Workers runtime, R2 can't tell how long a stream is, and refuses it.
       put: async (key, value, options) =>
-        proxy.env.MAIL.put(key, value instanceof ReadableStream ? await new Response(value).arrayBuffer() : value, options),
+        local.MAIL.put(key, value instanceof ReadableStream ? await new Response(value).arrayBuffer() : value, options),
     },
     FROM_EMAIL: ME,
     FROM_NAME: 'You',
@@ -43,7 +54,7 @@ before(async () => {
     },
   };
 });
-after(() => proxy?.dispose());
+after(() => miniflare?.dispose());
 
 /** An agent. `mode` is how it picks the protocol: 'legacy' is how clients from before July 2026 do. */
 async function connect({ mode = 'auto', access } = {}) {

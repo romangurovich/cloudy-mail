@@ -34,7 +34,7 @@ It isn't end-to-end encrypted. Cloudflare handles your messages to deliver and s
 
 ## Settings to be careful with
 
-- `wrangler.local.jsonc` has your address, hostname, database id and Access settings. Don't commit it to a public repository.
+- `mailbox.local.json` has your address, hostname, database id and Access settings. Don't commit it to a public repository.
 
 ## Report a problem
 

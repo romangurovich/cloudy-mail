@@ -1,7 +1,9 @@
 node_modules
+.cloudflare
 .wrangler
 .dev.vars
 .DS_Store
+mailbox.local.json
 wrangler.local.jsonc
 .setup-progress.json
 site/dist
