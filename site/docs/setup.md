@@ -68,6 +68,12 @@ npm run setup -- --yes --address you@example.com --display-name "Your Name" \
 
 > **`--yes` also agrees to the warnings.** If your domain receives mail somewhere else, it switches the MX records without asking. Add `--skip-receive` to prevent that. The one exception is a Worker name that's taken: it stops, unless you also pass `--worker`.
 
+## If it stops partway
+
+Run `npm run setup` again. It shows the answers you gave and asks whether to carry on with them, then skips what's already done. Say no to change them.
+
+Until setup finishes, your answers are in `.setup-progress.json`, which Git ignores. The forwarding address is never saved in a file, so if setup stopped before storing it as a secret, it asks for that one again.
+
 ## Running it again
 
 Each run checks what's already in place and only changes what's missing, so you can run it again after an error or to change an answer. Press Enter to keep an answer as it is. To change only the forwarding address, pass that flag and press Enter for the rest:
