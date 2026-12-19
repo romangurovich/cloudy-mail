@@ -33,7 +33,7 @@ Your answers go in `wrangler.local.jsonc`. Git ignores that file, so your addres
 
 New sending records usually take 5 to 15 minutes to work. Until then, sending fails with `E_EMAIL_SENDING_NOT_READY`.
 
-If you set a forwarding address that Cloudflare hasn't verified yet, it emails that address a link. Mail is stored but not forwarded until you click it.
+If you set a forwarding address that Cloudflare hasn't verified yet, it emails that address a link. Mail is stored but not forwarded until you click it. If copies still don't arrive, see [what to check](/docs/configuration/#if-forwarded-mail-doesnt-arrive).
 
 ## When it stops to ask
 

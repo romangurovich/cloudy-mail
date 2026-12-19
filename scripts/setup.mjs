@@ -152,6 +152,27 @@ function deployedAddress(worker) {
   return version?.resources?.bindings?.find((b) => b.name === 'FROM_EMAIL')?.text?.toLowerCase() || '';
 }
 
+/** Whether the Worker forwards incoming mail: false if it doesn't or there's no such Worker, null if that can't be told. */
+function isForwarding(worker) {
+  const r = wrangler(['secret', 'list', '--name', worker, '--format', 'json'], { allowFail: true });
+  if (r.ok) return /"name":\s*"FORWARD_TO"/.test(r.stdout);
+  return /code: 10007|Worker ".*" not found/.test(r.out) ? false : null;
+}
+
+/** Cloudflare only forwards to addresses whose owner has clicked the link it emails them. */
+function verifyDestination(address) {
+  const row = wrangler(['email', 'routing', 'addresses', 'list'], { allowFail: true })
+    .out.split('\n')
+    .map((l) => l.split('│').map((cell) => cell.trim()))
+    .find((cells) => cells[2]?.toLowerCase() === address.toLowerCase());
+  if (!row) {
+    wrangler(['email', 'routing', 'addresses', 'create', address]);
+    warn(`Sent a verification email to ${address}. Click its link; until then, mail is stored but not forwarded.`);
+  } else if (!/^\d{4}-\d\d-\d\d/.test(row[3] || '')) {
+    warn(`${address} isn't verified yet. Click the link Cloudflare emailed it; until then, mail is stored but not forwarded.`);
+  } else ok(`${address} is verified.`);
+}
+
 /**
  * A fresh clone doesn't know about other installs in the account. Under the same Worker name it would deploy
  * over one and share its database, so stop unless it's the same mailbox (say, from the Deploy button).
@@ -314,7 +335,9 @@ async function main() {
   // A FORWARD_TO var from an older install moves to a secret.
   let forwardTo = args['forward-to'] ?? (v.FORWARD_TO || undefined);
   if (forwardTo === undefined && !args.yes) {
-    forwardTo = (await ask('Also forward incoming mail to (optional, e.g. your Gmail; Enter keeps the current setting, "none" stops it)', '')) || undefined;
+    // Enter has to say what it does: after a run that stopped early there's no current address to keep.
+    const enter = { true: 'Enter keeps the current address, "none" stops it', false: 'Enter for none', null: 'Enter changes nothing, "none" stops it' }[isForwarding(worker)];
+    forwardTo = (await ask(`Also forward incoming mail to (optional, e.g. your Gmail; ${enter})`, '')) || undefined;
   }
   if (forwardTo === 'none') forwardTo = '';
   if (forwardTo && !EMAIL_RE.test(forwardTo)) fail(`Invalid forwarding address: ${forwardTo}`);
@@ -378,19 +401,6 @@ async function main() {
         warn('Skipping receiving. The app will still send; re-run setup to add receiving later.');
       }
     }
-    if (receive && forwardTo) {
-      const list = wrangler(['email', 'routing', 'addresses', 'list'], { allowFail: true }).out;
-      const row = list
-        .split('\n')
-        .map((l) => l.split('│').map((cell) => cell.trim()))
-        .find((cells) => cells[2]?.toLowerCase() === forwardTo.toLowerCase());
-      if (!row) {
-        wrangler(['email', 'routing', 'addresses', 'create', forwardTo]);
-        warn(`Sent a verification email to ${forwardTo}. Click its link; until then, mail is stored but not forwarded.`);
-      } else if (!/^\d{4}-\d\d-\d\d/.test(row[3] || '')) {
-        warn(`${forwardTo} isn't verified yet. Click the link Cloudflare emailed it; until then, mail is stored but not forwarded.`);
-      } else ok(`Forwarding copies to ${forwardTo} (verified).`);
-    }
   }
 
   /* --- 5. Storage ---------------------------------------------------------------------------------- */
@@ -424,17 +434,21 @@ async function main() {
 
   // After the deploy: a secret can't share its name with a var, and an older install's FORWARD_TO var
   // is only gone once the new config is deployed.
-  const secrets = wrangler(['secret', 'list', '--format', 'json'], { allowFail: true, config: true });
-  const hasForward = secrets.ok && /"name":\s*"FORWARD_TO"/.test(secrets.out);
+  const forwarding = isForwarding(worker);
   if (forwardTo) {
     wrangler(['secret', 'put', 'FORWARD_TO'], { config: true, input: forwardTo });
     ok(`Forwarding to ${forwardTo} ${dim('(stored as the FORWARD_TO secret)')}.`);
-  } else if (forwardTo === '' && hasForward) {
-    wrangler(['secret', 'delete', 'FORWARD_TO'], { config: true, input: 'y\n' });
-    ok('Stopped forwarding.');
-  } else if (forwardTo === undefined && hasForward) {
+    // Only now, so that nobody gets the verification email, clicks it and waits for mail from a run that
+    // stopped before it stored the address.
+    if (receive) verifyDestination(forwardTo);
+  } else if (forwardTo === '') {
+    if (forwarding !== false) wrangler(['secret', 'delete', 'FORWARD_TO'], { config: true, input: 'y\n' });
+    ok(forwarding === false ? 'Incoming mail isn\'t forwarded.' : 'Stopped forwarding.');
+  } else if (forwarding) {
     ok('Forwarding is unchanged.');
-  }
+  } else if (forwarding === false) {
+    info('Incoming mail isn\'t forwarded. To turn that on, run: npm run setup -- --forward-to <address>');
+  } else warn('Couldn\'t check whether incoming mail is forwarded.');
 
   /* --- 7. Route incoming mail to the Worker --------------------------------------------------------- */
   if (receive) {
