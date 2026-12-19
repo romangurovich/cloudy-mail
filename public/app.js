@@ -537,6 +537,88 @@ function parseMail(html, cidMap, allowRemote) {
   return { doc, hasRemote };
 }
 
+/* --- mail in dark mode ---------------------------------------------------------------------------- */
+
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : systemDark.matches);
+
+/** The same hue with its lightness flipped: white paper becomes --panel, and black text white. */
+const flipped = (color) => `oklch(from ${color} calc(1 - .782 * l) c h / alpha)`;
+
+function resetColors(frame) {
+  for (const [n, style] of frame.recolored || []) {
+    if (style === null) n.removeAttribute('style');
+    else n.setAttribute('style', style);
+  }
+  frame.recolored = new Map();
+}
+
+/**
+ * Draws a message's frame for the current theme. Mail is written for white paper, so in dark mode the
+ * colors its elements ended up with are flipped. Pictures and emoji stay as they are.
+ */
+function paintFrame(frame) {
+  resetColors(frame);
+  const dark = isDark() && !frame.isDarkMail;
+  const recolor = dark && !frame.showOriginal;
+  frame.classList.toggle('darkened', recolor);
+  if (frame.colorsButton) {
+    frame.colorsButton.hidden = !dark;
+    frame.colorsButton.textContent = recolor ? 'Show original colors' : 'Show dark colors';
+  }
+  const d = frame.contentDocument;
+  if (!recolor || !d?.body) return;
+
+  // All colors are read before any is changed, because elements inherit them from each other.
+  const changes = [];
+  const kept = new Set();
+  for (const n of d.querySelectorAll('html, body, body *')) {
+    // Parts of an SVG are a picture. A form's fields can stand in for its properties (name="style").
+    if (!(n instanceof d.defaultView.HTMLElement) || n instanceof d.defaultView.HTMLFormElement) continue;
+    const css = d.defaultView.getComputedStyle(n);
+    // Text on a picture or gradient was chosen to be readable there, so everything on it keeps its colors.
+    const onKept = kept.has(n.parentElement);
+    if (onKept || (css.backgroundImage !== 'none' && n !== d.body && n !== d.documentElement)) {
+      kept.add(n);
+      if (!onKept) changes.push([n, 'color', css.color]); // or it would inherit a flipped one
+      continue;
+    }
+    changes.push([n, 'color', flipped(css.color)]);
+    if (css.backgroundColor !== 'rgba(0, 0, 0, 0)') changes.push([n, 'background-color', flipped(css.backgroundColor)]);
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      if (css.getPropertyValue(`border-${side}-style`) !== 'none') changes.push([n, `border-${side}-color`, flipped(css.getPropertyValue(`border-${side}-color`))]);
+    }
+  }
+  for (const [n, property, value] of changes) {
+    if (!frame.recolored.has(n)) frame.recolored.set(n, n.getAttribute('style'));
+    n.style.setProperty(property, value, 'important');
+  }
+}
+const paintFrames = () => document.querySelectorAll('iframe').forEach(paintFrame);
+
+/** Switches off a message's own dark styles. They follow the system and not the theme, and flipping them would make them light. */
+function useLightStyles(rules) {
+  for (const rule of rules) {
+    if (rule.media && /prefers-color-scheme/i.test(rule.media.mediaText)) {
+      rule.media.mediaText = rule.media.mediaText.replace(/\(\s*prefers-color-scheme\s*:\s*(\w+)\s*\)/gi, (m, scheme) => (/dark/i.test(scheme) ? '(max-width: 0px)' : '(min-width: 0px)'));
+    }
+    if (rule.cssRules) useLightStyles(rule.cssRules);
+  }
+}
+
+/** Whether a message has a dark background of its own, going by what's drawn at a few places down the middle. */
+function looksDark(d) {
+  const { clientWidth: w, clientHeight: h } = d.documentElement;
+  const spots = [0.1, 0.3, 0.5, 0.7, 0.9].map((y) => {
+    for (let n = d.elementFromPoint(w / 2, h * y); n; n = n.parentElement) {
+      const [r, g, b, alpha = 1] = d.defaultView.getComputedStyle(n).backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
+      if (alpha > 0.5) return 0.299 * r + 0.587 * g + 0.114 * b < 100;
+    }
+    return false;
+  });
+  return spots.filter(Boolean).length > spots.length / 2;
+}
+
 function mailFrame(html, cidMap, allowRemote = false) {
   const wrap = el('div');
   const { doc, hasRemote } = parseMail(html, cidMap, allowRemote);
@@ -548,12 +630,14 @@ function mailFrame(html, cidMap, allowRemote = false) {
   const remote = allowRemote ? ' https: http:' : '';
   const csp = `default-src 'none'; img-src ${ATTACHMENTS} data:${remote}; style-src 'unsafe-inline'${remote}; font-src data:${remote}`;
   const base = doc.createElement('style');
-  base.textContent = `html,body{margin:0;padding:4px 2px;background:#fff;color:#1b1b1b;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;word-wrap:break-word}img{max-width:100%;height:auto}`;
+  base.textContent = `:root{color-scheme:only light}html,body{margin:0;padding:4px 2px;background:#fff;color:#1b1b1b;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;word-wrap:break-word}img{max-width:100%;height:auto}`;
   doc.head.prepend(base);
   const frame = el('iframe', { class: 'mail-frame', title: 'Message', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox' });
   // The frame starts out with only its CSP, which lasts as long as the document. The message goes in as
   // nodes rather than text: parsing it a second time could bring back something that was removed.
   frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer">`;
+  frame.colorsButton = el('button', { class: 'link-btn original-colors', onclick: () => { frame.showOriginal = !frame.showOriginal; paintFrame(frame); } });
+  paintFrame(frame); // already, so that it isn't white while it loads
   const fit = () => {
     try {
       const d = frame.contentDocument;
@@ -564,13 +648,26 @@ function mailFrame(html, cidMap, allowRemote = false) {
     const d = frame.contentDocument;
     if (!d) return;
     d.replaceChild(d.importNode(doc.documentElement, true), d.documentElement);
+    for (const sheet of d.styleSheets) {
+      try {
+        useLightStyles([sheet]);
+      } catch {} // a remote stylesheet's rules can't be read
+    }
     fit();
+    const paint = () => {
+      resetColors(frame);
+      frame.isDarkMail = looksDark(d);
+      paintFrame(frame);
+    };
+    paint();
+    // A remote stylesheet arrives later and can change any of the colors.
+    d.querySelectorAll('link').forEach((l) => l.addEventListener('load', paint));
     try {
       new ResizeObserver(fit).observe(frame.contentDocument.body);
       frame.contentDocument.querySelectorAll('img').forEach((i) => i.addEventListener('load', fit));
     } catch {}
   });
-  wrap.append(frame);
+  wrap.append(frame.colorsButton, frame);
   return wrap;
 }
 
@@ -661,7 +758,7 @@ class Composer {
       onpaste: (e) => this.paste(e),
     });
     this.textarea.value = d.markdown ?? d.text_body ?? '';
-    this.frame = el('iframe', { title: 'Preview', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox' });
+    this.frame = el('iframe', { title: 'Preview', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', onload: () => paintFrame(this.frame) });
     this.editor = el('div', { class: `editor-wrap ${this.modeClass()}` }, this.textarea, el('div', { class: 'preview' }, this.frame));
 
     const tb = (label, title, fn) => el('button', { type: 'button', text: label, title, onclick: () => { fn(); this.textarea.focus(); } });
@@ -1063,6 +1160,20 @@ $('searchForm').onsubmit = (e) => {
   go(q ? `#/search/${encodeURIComponent(q)}` : '#/inbox');
 };
 $('search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('search').value = ''; $('search').blur(); if (state.q) go('#/inbox'); } });
+$('theme').value = document.documentElement.dataset.theme || '';
+$('theme').onchange = () => {
+  const theme = $('theme').value;
+  if (theme) {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('theme', theme);
+  } else {
+    delete document.documentElement.dataset.theme;
+    localStorage.removeItem('theme');
+  }
+  paintFrames();
+  $('theme').blur(); // or the next shortcut key would go to the menu
+};
+systemDark.addEventListener('change', paintFrames);
 $('menuBtn').onclick = () => $('sidebar').classList.toggle('open');
 $('folders').addEventListener('click', () => $('sidebar').classList.remove('open'));
 window.addEventListener('hashchange', route);
