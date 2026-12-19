@@ -29,7 +29,7 @@ Your answers go in `wrangler.local.jsonc`. Git ignores that file, so your addres
 | Applies the database schema and deploys the Worker to your hostname | `wrangler deploy` |
 | Stores the forwarding address, if you gave one | `wrangler secret put FORWARD_TO` |
 | Routes your address to the Worker | `wrangler email routing rules` |
-| Connects Cloudflare Access | You [create the application](/docs/access/) and paste its AUD tag. The script finds your team domain and deploys again. |
+| Connects Cloudflare Access | `cf zero-trust access applications create`, then `wrangler deploy` again. See [Cloudflare Access](/docs/access/). |
 
 New sending records usually take 5 to 15 minutes to work. Until then, sending fails with `E_EMAIL_SENDING_NOT_READY`.
 
@@ -54,7 +54,8 @@ Pass flags after `--`, for example `npm run setup -- --help`.
 | `--hostname` | Where the app is served |
 | `--forward-to` | Also forward incoming mail here. `none` stops forwarding. Leave it out to keep the current setting. |
 | `--worker` | Name of the Worker. A new install's database and bucket get the same name. The default is `cloudy-mail`. |
-| `--access-aud` | AUD tag of the Access application |
+| `--access-email` | Who can sign in, when setup creates the Access application. The default is the email of your Cloudflare login. |
+| `--access-aud` | AUD tag of an Access application you made yourself. Leave it out to have setup create one. |
 | `--access-team-domain` | Access team domain. Detected if you leave it out. |
 | `--skip-receive` | Send only, and leave Email Routing alone |
 | `--yes` | Accept the defaults and confirm every step without asking |
@@ -63,8 +64,10 @@ For a run with no questions, give it everything:
 
 ```bash
 npm run setup -- --yes --address you@example.com --display-name "Your Name" \
-  --hostname mail.example.com --forward-to you@gmail.com --access-aud <aud>
+  --hostname mail.example.com --forward-to you@gmail.com
 ```
+
+Without a terminal, such as in CI, nobody can approve a sign-in in the browser. Set `CLOUDFLARE_API_TOKEN` to a token that [can manage Access](/docs/access/#use-an-api-token), or pass `--access-aud`.
 
 > **`--yes` also agrees to the warnings.** If your domain receives mail somewhere else, it switches the MX records without asking. Add `--skip-receive` to prevent that. The one exception is a Worker name that's taken: it stops, unless you also pass `--worker`.
 
