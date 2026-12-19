@@ -3,4 +3,5 @@ node_modules
 .dev.vars
 .DS_Store
 wrangler.local.jsonc
+.setup-progress.json
 site/dist

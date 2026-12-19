@@ -83,7 +83,8 @@ Before it changes anything risky, it stops and asks first:
   you which one. For a second, separate mailbox, clone into a new folder and run
   `npm run setup -- --worker cloudy-mail-2`.
 
-It's safe to run again. Each run checks what's already in place and only changes what's missing. For
+It's safe to run again. Each run checks what's already in place and only changes what's missing. If a run
+stops partway, the next one offers to carry on with the answers you gave. For
 scripted runs, pass `--yes` and flags (`npm run setup -- --help`):
 
 ```bash
