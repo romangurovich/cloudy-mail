@@ -37,6 +37,7 @@ If you set a forwarding address that Cloudflare hasn't verified yet, it emails t
 
 ## When it stops to ask
 
+- **R2 isn't turned on in your account.** Cloudflare only lets you do that in the dashboard, so the script checks before it changes anything, gives you the link and waits. R2 has a free tier. With `--yes` it stops instead.
 - **Your domain receives mail somewhere else.** The script lists the current MX records and warns that Email Routing would replace them. The default answer is no.
 - **Your domain has no DMARC record.** Cloudflare will add one with `p=reject`. Mail from your domain that isn't signed by Cloudflare, or by another service with DKIM, will then be rejected.
 - **Your address already has a routing rule.** The script shows where mail goes today before it switches the rule to the Worker.

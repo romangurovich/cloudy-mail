@@ -113,6 +113,30 @@ function wrangler(argList, { interactive = false, allowFail = false, config = fa
 
 const findDatabase = (name) => JSON.parse(wrangler(['d1', 'list', '--json']).out.replace(/^[^[]*/, '')).find((d) => d.name === name);
 
+/**
+ * Lists the account's R2 buckets. Until someone subscribes to R2, which has a free tier but goes through
+ * the dashboard's checkout, every R2 request fails with code 10042. No command can do that step, so wait for it.
+ */
+async function listBuckets(accountId) {
+  for (let first = true; ; first = false) {
+    const r = wrangler(['r2', 'bucket', 'list'], { allowFail: true });
+    if (r.ok) return r.out;
+    if (!/code: 10042\b/.test(r.out)) {
+      console.error(dim(r.out.trim().split('\n').slice(-15).join('\n')));
+      fail('Couldn\'t list your R2 buckets.');
+    }
+    const dash = accountId ? `https://dash.cloudflare.com/${accountId}/r2/overview` : 'https://dash.cloudflare.com/?to=/:account/r2/overview';
+    if (args.yes || !stdin.isTTY) fail(`R2 isn't turned on in this Cloudflare account. Subscribe to it at ${dash} (it has a free tier), then run setup again.`);
+    if (first) {
+      warn('R2 isn\'t turned on in this Cloudflare account. Cloudy Mail keeps attachments there.');
+      info('Cloudflare only lets you do that in the dashboard, once per account:');
+      info(`  1. Open ${bold(dash)}`);
+      info('  2. Complete the checkout. R2 has a free tier, and bills monthly for use beyond it.');
+    } else warn('R2 still isn\'t on. It can take a moment after the checkout.');
+    await prompt().question('   Press Enter when it\'s done (Ctrl+C to stop): ');
+  }
+}
+
 /** The address a deployed Worker sends as: null if there's no such Worker, '' if it isn't a Cloudy Mail. */
 function deployedAddress(worker) {
   const json = (argList) => {
@@ -267,6 +291,9 @@ async function main() {
   if (accountId) childEnv.CLOUDFLARE_ACCOUNT_ID = accountId;
   ok(`Logged in${loginEmail ? ` as ${loginEmail}` : ''}${accountId ? ` ${dim(`(account ${accountId})`)}` : ''}`);
   if (!/email_sending/.test(who)) warn('Your wrangler login may predate Email Service. If a step fails with an auth error, run `npx wrangler login` again.');
+  // Now rather than at the storage step, so that nothing has been asked or changed if it has to stop here.
+  const buckets = await listBuckets(accountId);
+  ok('R2 is turned on.');
 
   /* --- 2. Your settings --------------------------------------------------------------------------- */
   step('Your mailbox');
@@ -380,7 +407,6 @@ async function main() {
       ok(`Created database ${cfg.dbName}.`);
     }
   } else ok(`Database ${cfg.dbName} is configured.`);
-  const buckets = wrangler(['r2', 'bucket', 'list']).out;
   if (new RegExp(`^name:\\s+${cfg.bucket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm').test(buckets)) ok(`Using existing bucket ${cfg.bucket}.`);
   else {
     wrangler(['r2', 'bucket', 'create', cfg.bucket]);
