@@ -75,6 +75,9 @@ a Worker secret, not in any file. Then it takes care of these steps:
 | Route your address to the Worker | `cf email-routing rules` |
 | Protect the app with **Cloudflare Access** | `cf zero-trust access applications create`, then `cf deploy` again |
 
+`npm run login` signs in again, with the same short list of permissions that setup asks for. (`cf auth login` on
+its own asks for nearly 500.)
+
 The script asks who to let in through Access: you, unless you say otherwise.
 
 Before it changes anything risky, it stops and asks first:
@@ -99,7 +102,7 @@ npm run setup -- --yes --address you@example.com --display-name "Your Name" \
   --hostname mail.example.com --forward-to you@gmail.com
 ```
 
-Without a terminal, nobody can approve a sign-in in the browser. Run `npx cf auth login` beforehand, or set
+Without a terminal, nobody can approve a sign-in in the browser. Run `npm run login` beforehand, or set
 `CLOUDFLARE_API_TOKEN`.
 
 ### Using the Deploy button instead
@@ -152,7 +155,7 @@ One setting is a Worker secret instead, so it never lands in a file:
 | `FORWARD_TO` | Optional. Forward every incoming message here as well. Must be a verified Email Routing destination. Set it with `npm run setup -- --forward-to <address>`. `--forward-to none` removes it. |
 
 **Upgrading from an install that used Wrangler:** your `wrangler.local.jsonc` still works. Sign in once with
-`npx cf auth login`, because `cf` doesn't share Wrangler's sign-in, then deploy as before. The next
+`npm run login`, because `cf` doesn't share Wrangler's sign-in, then deploy as before. The next
 `npm run setup` writes your settings to `mailbox.local.json`, and the old file isn't used any more. Changes
 you made to it by hand, beyond the settings above, aren't carried over. If your settings are still in
 `wrangler.jsonc`, see [Upgrading](https://cloudy-mail.dev/docs/upgrading/).

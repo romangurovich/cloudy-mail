@@ -13,7 +13,7 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout, argv, env as processEnv, exit } from 'node:process';
-import { cf as runCf } from './cf.mjs';
+import { SCOPES, cf as runCf } from './cf.mjs';
 import { DEFAULTS, SETTINGS, loadSettings, saveSettings } from './settings.mjs';
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -112,7 +112,7 @@ function failed(what, error) {
   if (error) console.error(dim(error.message.trim().split('\n').slice(-15).join('\n')));
   if (!notAllowed(error)) fail(`Couldn't ${what}.`);
   if (processEnv.CLOUDFLARE_API_TOKEN) fail(`Couldn't ${what}. Your CLOUDFLARE_API_TOKEN doesn't have permission to do that.`);
-  return fail(`Couldn't ${what}. If your cf sign-in is missing a permission, run \`npx cf auth login\` and then setup again.`);
+  return fail(`Couldn't ${what}. If your cf sign-in is missing a permission, run \`npm run login\` and then setup again.`);
 }
 
 /** Like cf(), but returns only the result, and stops setup if there isn't one. `what` completes "Couldn't …". */
@@ -295,9 +295,9 @@ async function main() {
   if (!who.ok) failed('start cf. Run `npm install` first', who.error);
   if (!who.result?.authenticated || who.result.tokenValid === false) {
     if (processEnv.CLOUDFLARE_API_TOKEN) fail('Cloudflare doesn\'t accept your CLOUDFLARE_API_TOKEN.');
-    if (!stdin.isTTY) fail('You\'re not signed in to Cloudflare. Run `npx cf auth login`, or set CLOUDFLARE_API_TOKEN.');
+    if (!stdin.isTTY) fail('You\'re not signed in to Cloudflare. Run `npm run login`, or set CLOUDFLARE_API_TOKEN.');
     info('Signing in to Cloudflare with its command-line tool, cf. Approve it in your browser.');
-    if (!cf(['auth', 'login'], { interactive: true }).ok) fail('Couldn\'t sign in to Cloudflare.');
+    if (!cf(['auth', 'login', '--scopes', ...SCOPES], { interactive: true }).ok) fail('Couldn\'t sign in to Cloudflare.');
     who = cf(['auth', 'whoami']);
     if (!who.result?.authenticated) failed('sign in to Cloudflare', who.error);
   }
@@ -596,7 +596,7 @@ async function setUpAccess({ accountId, hostname, address, loginEmail }) {
       warn('Your CLOUDFLARE_API_TOKEN can\'t do this. It needs these account permissions:');
       info('  Access: Apps and Policies Write');
       info('  Access: Organizations, Identity Providers, and Groups Read');
-    } else warn('Your cf sign-in can\'t change Access. Run `npx cf auth login` and then setup again, or do it in the dashboard.');
+    } else warn('Your cf sign-in can\'t change Access. Run `npm run login` and then setup again, or do it in the dashboard.');
     return null;
   };
   const getOrganization = () => cf(['zero-trust', 'organization', 'get']);

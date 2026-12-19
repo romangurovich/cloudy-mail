@@ -29,7 +29,7 @@ Security fixes and changes that need action are announced as [releases](https://
 Cloudy Mail used to run on Wrangler, and kept your settings in `wrangler.local.jsonc`. That file still works. The new tool, `cf`, has a sign-in of its own, so sign in once before you deploy:
 
 ```bash
-npx cf auth login
+npm run login
 ```
 
 The next time you run `npm run setup`, it writes your settings to `mailbox.local.json` and no longer uses the old file. It carries over your address, names, hostname, Access settings, database and bucket. If you added anything else to the old file by hand, put it in `cloudflare.config.ts`.

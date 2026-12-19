@@ -62,4 +62,4 @@ Each of these uses `mailbox.local.json` when it exists, and the defaults when it
 | `npm run dev` | Runs the app [on your computer](/docs/development/) |
 | `npx cf <command>` | Runs any other [`cf`](https://developers.cloudflare.com/cf/) command, such as `npx cf observability tail --worker cloudy-mail` for live logs |
 
-`cf` is Cloudflare's command-line tool. It has its own sign-in, which setup takes care of: `npx cf auth login`. Deploy with `npm run deploy` and not `npx cf deploy`, which doesn't apply migrations.
+`cf` is Cloudflare's command-line tool. It has its own sign-in, which setup takes care of. To sign in again, run `npm run login`, which only asks for the permissions Cloudy Mail needs. `npx cf auth login` asks for every permission there is. Deploy with `npm run deploy` and not `npx cf deploy`, which doesn't apply migrations.

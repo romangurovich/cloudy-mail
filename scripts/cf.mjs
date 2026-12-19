@@ -40,3 +40,18 @@ export function cf(args, { interactive = false, input, env = process.env } = {})
   }
   return { ok, result, error, output };
 }
+
+/**
+ * What Cloudy Mail asks for when you sign in. Left to itself, cf asks for every permission it knows, nearly 500.
+ * These are the ones Cloudflare documents for the requests that setup and deploys make.
+ */
+export const SCOPES = [
+  'account:read', 'user:read', 'zone:read', // which account, login and domain
+  'workers_scripts:write', 'workers_routes:write', 'workers-observability.read', // deploy, secrets, hostname, live logs
+  'd1:write', 'workers-r2.read', 'workers-r2.write', // database and bucket
+  'email-sending.read', 'email-sending.write',
+  'email-routing-address.read', 'email-routing-address.write', // where copies are forwarded
+  'email-routing-account-rule.read', 'email-routing-rule.read', 'email-routing-rule.write',
+  'zone-settings.read', 'zone-settings.write', // turning on Email Routing
+  'access-org.read', 'access-app.read', 'access-app.write', 'access-policy.read', 'access-policy.write',
+];

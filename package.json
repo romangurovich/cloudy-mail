@@ -10,12 +10,13 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "login": "node scripts/login.mjs",
     "dev": "cf dev",
     "deploy": "node scripts/deploy.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "db:migrate:local": "node scripts/migrate.mjs --local",
     "test": "node --test test/*.test.js",
-    "check": "node --check src/index.js && node --check src/dev.js && node --check src/app.js && node --check src/mcp.js && node --check public/app.js && node --check public/theme.js && node --check scripts/setup.mjs && node --check scripts/settings.mjs && node --check scripts/cf.mjs && node --check scripts/migrate.mjs && node --check scripts/deploy.mjs",
+    "check": "node --check src/index.js && node --check src/dev.js && node --check src/app.js && node --check src/mcp.js && node --check public/app.js && node --check public/theme.js && node --check scripts/setup.mjs && node --check scripts/settings.mjs && node --check scripts/cf.mjs && node --check scripts/login.mjs && node --check scripts/migrate.mjs && node --check scripts/deploy.mjs",
     "site:build": "node site/build.mjs",
     "site:dev": "npm run site:build && cd site && vite",
     "site:deploy": "npm run site:build && cd site && cf deploy dist"

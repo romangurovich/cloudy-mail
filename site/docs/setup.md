@@ -20,7 +20,7 @@ Your answers go in `mailbox.local.json`. Git ignores that file, so your address,
 
 ## What it does
 
-Setup uses Cloudflare's command-line tool, [`cf`](https://developers.cloudflare.com/cf/), which `npm install` brings along. The first time, it prints a link and a code, and you approve the sign-in in your browser.
+Setup uses Cloudflare's command-line tool, [`cf`](https://developers.cloudflare.com/cf/), which `npm install` brings along. The first time, it prints a link and a code, and you approve the sign-in in your browser. It asks for about 20 permissions: your Workers, D1, R2, Email Sending, Email Routing and Access, plus zone settings, which Cloudflare requires for turning on Email Routing.
 
 | Step | With |
 |---|---|
@@ -87,7 +87,7 @@ Each run checks what's already in place and only changes what's missing, so you 
 npm run setup -- --forward-to new@example.net
 ```
 
-If a step fails with an authentication error, your `cf` sign-in may be missing a permission. Run `npx cf auth login` and try again.
+If a step fails with an authentication error, your `cf` sign-in may be missing a permission. Run `npm run login` and try again.
 
 ## Adding a separate mailbox
 
