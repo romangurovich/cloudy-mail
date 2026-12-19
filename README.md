@@ -24,6 +24,7 @@ This README covers the essentials.
   into conversations by `In-Reply-To` and `References`. Reply, reply all and forward thread correctly
   in other mail clients.
 - **Search, bulk actions with undo, keyboard shortcuts,** contact autocomplete and live unread counts.
+- **Dark mode:** follows your system, or pick light or dark. Incoming HTML mail is recolored to match.
 - **Keep your current inbox:** optionally forward every incoming message to Gmail or another
   address, so Cloudy Mail runs alongside it.
 - **AI agents:** a built-in [MCP](https://modelcontextprotocol.io) server lets agents such as Duet or Claude
@@ -205,7 +206,7 @@ merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't aff
 | `src/inbound.js` | Parses incoming mail (`postal-mime`), threads it, stores it, then forwards it |
 | `src/markdown.js` | Markdown → email-safe HTML (`marked` plus inlined styles) |
 | `src/auth.js` | Cloudflare Access JWT verification (signature, issuer, audience, expiry) |
-| `public/` | The client (`index.html`, `app.js`, `app.css`), plain JS with no build step |
+| `public/` | The client (`index.html`, `app.js`, `theme.js`, `app.css`), plain JS with no build step |
 | `migrations/` | D1 schema |
 | `scripts/setup.mjs` | The setup script, with no dependencies beyond wrangler |
 | `test/` | Tests for the MCP server and the Access check |

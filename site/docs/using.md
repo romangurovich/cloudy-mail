@@ -40,6 +40,12 @@ The app checks for new mail every 30 seconds while it's open, and shows the unre
 
 Pictures loaded from the internet can tell a sender when you opened a message, so they stay hidden. Choose **Show images** to load them for the message you're reading. Images attached to the message always show.
 
+## Use dark mode
+
+The app follows your system's light or dark setting. To pick one yourself, use **Theme** at the bottom of the sidebar. Your browser remembers it.
+
+In dark mode, messages with their own layout are recolored to match, apart from pictures, emoji and mail that's already dark. If one is hard to read, choose **Show original colors** above it. Only the way it's shown to you changes: the preview in the composer is recolored too, but your mail goes out in its usual colors.
+
 ## Keyboard shortcuts
 
 | Key | In the mailbox |
