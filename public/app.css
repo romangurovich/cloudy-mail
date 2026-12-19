@@ -1,17 +1,18 @@
+/* Follows the system unless a theme is picked in the sidebar, which sets data-theme (see theme.js). */
 :root {
-  --bg: #f6f6f4; --panel: #ffffff; --ink: #1b1b1b; --muted: #6b6b6b; --faint: #9a9a9a; --line: #e5e5e1;
-  --hover: #f0f0ec; --sel: #e8eef9; --accent: #1b1b1b; --accent-ink: #ffffff; --link: #1a5fb4;
-  --ok: #1f7a3f; --ok-bg: #e7f4ec; --err: #b3261e; --err-bg: #fbe9e7; --warn-bg: #fff6dd; --star: #d99a00;
+  color-scheme: light dark;
+  --bg: light-dark(#f6f6f4, #111111); --panel: light-dark(#ffffff, #1a1a1a); --ink: light-dark(#1b1b1b, #ececec);
+  --muted: light-dark(#6b6b6b, #a0a0a0); --faint: light-dark(#9a9a9a, #707070); --line: light-dark(#e5e5e1, #2c2c2c);
+  --hover: light-dark(#f0f0ec, #222222); --sel: light-dark(#e8eef9, #1f2a3a); --link: light-dark(#1a5fb4, #8ab4f8);
+  --accent: light-dark(#1b1b1b, #ececec); --accent-ink: light-dark(#ffffff, #111111);
+  --ok: light-dark(#1f7a3f, #6fd394); --ok-bg: light-dark(#e7f4ec, #16301f);
+  --err: light-dark(#b3261e, #f2938b); --err-bg: light-dark(#fbe9e7, #3a1916);
+  --warn-bg: light-dark(#fff6dd, #3a3010); --star: light-dark(#d99a00, #f5c04a);
   --radius: 8px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111111; --panel: #1a1a1a; --ink: #ececec; --muted: #a0a0a0; --faint: #707070; --line: #2c2c2c;
-    --hover: #222222; --sel: #1f2a3a; --accent: #ececec; --accent-ink: #111111; --link: #8ab4f8;
-    --ok: #6fd394; --ok-bg: #16301f; --err: #f2938b; --err-bg: #3a1916; --warn-bg: #3a3010; --star: #f5c04a;
-  }
-}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
@@ -44,7 +45,9 @@ a { color: var(--link); }
 .folders a.active { background: var(--sel); font-weight: 600; }
 .count { font-size: 12px; font-weight: 700; }
 .count.muted { color: var(--muted); font-weight: 400; }
-.sidebar-foot { margin-top: auto; font-size: 12px; color: var(--muted); }
+.theme { margin-top: auto; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.theme select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 4px; }
+.sidebar-foot { font-size: 12px; color: var(--muted); }
 
 /* List */
 .list-toolbar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); min-height: 44px; }
@@ -96,7 +99,11 @@ a { color: var(--link); }
 .meta { padding: 0 16px 8px; font-size: 12px; color: var(--muted); }
 .meta div { word-break: break-word; }
 .card-body { padding: 0 16px 16px; }
-.mail-frame { width: 100%; border: 0; min-height: 60px; background: #fff; border-radius: 6px; display: block; }
+.mail-frame { width: 100%; min-height: 60px; border-radius: 6px; }
+/* Mail is written for white paper. In dark mode, app.js recolors what's in the frame. */
+.mail-frame, .preview iframe { border: 0; display: block; background: #fff; color-scheme: light; }
+.mail-frame.darkened, .preview iframe.darkened { background: #1a1a1a; } /* --panel, which is white under the frame's light color-scheme */
+.original-colors { display: block; margin: 0 0 6px auto; font-size: 12px; }
 .plain { white-space: pre-wrap; word-break: break-word; font: 14px/1.55 var(--sans); margin: 0; }
 .notice { font-size: 12px; background: var(--warn-bg); padding: 6px 10px; border-radius: 6px; margin-bottom: 8px; display: flex; gap: 8px; align-items: center; }
 .notice.err { background: var(--err-bg); color: var(--err); }
@@ -135,9 +142,9 @@ a { color: var(--link); }
 .editor-wrap.preview-only { grid-template-columns: 1fr; }
 .editor-wrap.preview-only textarea { display: none; }
 .editor-wrap textarea { border: 0; resize: none; padding: 16px; font: 14px/1.6 var(--mono); background: var(--panel); color: var(--ink); outline: none; min-height: 200px; }
-.editor-wrap .preview { border-left: 1px solid var(--line); background: #fff; min-height: 0; overflow: auto; }
+.editor-wrap .preview { border-left: 1px solid var(--line); min-height: 0; overflow: auto; }
 .editor-wrap.preview-only .preview { border-left: 0; }
-.preview iframe { width: 100%; height: 100%; border: 0; display: block; }
+.preview iframe { width: 100%; height: 100%; }
 .composer .atts { padding: 0 16px; margin: 10px 0 0; }
 .composer .atts:empty { display: none; }
 .composer-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); }
