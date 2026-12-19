@@ -33,7 +33,7 @@ Your answers go in `wrangler.local.jsonc`. Git ignores that file, so your addres
 
 New sending records usually take 5 to 15 minutes to work. Until then, sending fails with `E_EMAIL_SENDING_NOT_READY`.
 
-If you set a forwarding address that Cloudflare hasn't verified yet, it emails that address a link. Mail is stored but not forwarded until you click it.
+If you set a forwarding address that Cloudflare hasn't verified yet, it emails that address a link. Mail is stored but not forwarded until you click it. If copies still don't arrive, see [what to check](/docs/configuration/#if-forwarded-mail-doesnt-arrive).
 
 ## When it stops to ask
 
@@ -67,6 +67,12 @@ npm run setup -- --yes --address you@example.com --display-name "Your Name" \
 ```
 
 > **`--yes` also agrees to the warnings.** If your domain receives mail somewhere else, it switches the MX records without asking. Add `--skip-receive` to prevent that. The one exception is a Worker name that's taken: it stops, unless you also pass `--worker`.
+
+## If it stops partway
+
+Run `npm run setup` again. It shows the answers you gave and asks whether to carry on with them, then skips what's already done. Say no to change them.
+
+Until setup finishes, your answers are in `.setup-progress.json`, which Git ignores. The forwarding address is never saved in a file, so if setup stopped before storing it as a secret, it asks for that one again.
 
 ## Running it again
 

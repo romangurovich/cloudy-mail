@@ -8,9 +8,10 @@
 //
 // Your install's settings go in wrangler.local.jsonc (gitignored), so the tracked wrangler.jsonc stays
 // the template and `git pull` keeps working. The forwarding address is a Worker secret, never a file.
+// Until a run finishes, your answers are also in .setup-progress.json, so the next one can carry on.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout, argv, env as processEnv, exit } from 'node:process';
 
@@ -58,8 +59,10 @@ const step = (title) => console.log(`\n${bold(`${++stepNo}. ${title}`)}`);
 const ok = (msg) => console.log(`   ${green('✓')} ${msg}`);
 const info = (msg) => console.log(`   ${msg}`);
 const warn = (msg) => console.log(`   ${yellow('!')} ${msg}`);
+let answersSaved = false;
 function fail(msg) {
   console.error(`\n${red('✘')} ${msg}`);
+  if (answersSaved) console.error(dim('  Your answers are saved. Run setup again to carry on with them.'));
   exit(1);
 }
 
@@ -152,6 +155,27 @@ function deployedAddress(worker) {
   return version?.resources?.bindings?.find((b) => b.name === 'FROM_EMAIL')?.text?.toLowerCase() || '';
 }
 
+/** Whether the Worker forwards incoming mail: false if it doesn't or there's no such Worker, null if that can't be told. */
+function isForwarding(worker) {
+  const r = wrangler(['secret', 'list', '--name', worker, '--format', 'json'], { allowFail: true });
+  if (r.ok) return /"name":\s*"FORWARD_TO"/.test(r.stdout);
+  return /code: 10007|Worker ".*" not found/.test(r.out) ? false : null;
+}
+
+/** Cloudflare only forwards to addresses whose owner has clicked the link it emails them. */
+function verifyDestination(address) {
+  const row = wrangler(['email', 'routing', 'addresses', 'list'], { allowFail: true })
+    .out.split('\n')
+    .map((l) => l.split('│').map((cell) => cell.trim()))
+    .find((cells) => cells[2]?.toLowerCase() === address.toLowerCase());
+  if (!row) {
+    wrangler(['email', 'routing', 'addresses', 'create', address]);
+    warn(`Sent a verification email to ${address}. Click its link; until then, mail is stored but not forwarded.`);
+  } else if (!/^\d{4}-\d\d-\d\d/.test(row[3] || '')) {
+    warn(`${address} isn't verified yet. Click the link Cloudflare emailed it; until then, mail is stored but not forwarded.`);
+  } else ok(`${address} is verified.`);
+}
+
 /**
  * A fresh clone doesn't know about other installs in the account. Under the same Worker name it would deploy
  * over one and share its database, so stop unless it's the same mailbox (say, from the Deploy button).
@@ -178,6 +202,22 @@ async function checkNameIsFree(worker, address) {
 /** The tracked template (also what the Deploy button uses) and this install's own copy. */
 const TEMPLATE = 'wrangler.jsonc';
 const CONFIG = 'wrangler.local.jsonc';
+
+/** Your answers from a run that hasn't finished (gitignored, and deleted at the end). */
+const PROGRESS = '.setup-progress.json';
+
+function loadProgress() {
+  try {
+    return JSON.parse(readFileSync(PROGRESS, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function saveProgress(answers) {
+  writeFileSync(PROGRESS, `${JSON.stringify(answers, null, 2)}\n`, { mode: 0o600 });
+  answersSaved = true;
+}
 
 function parseJsonc(text) {
   let out = '';
@@ -268,6 +308,23 @@ async function main() {
   console.log(bold('\nCloudy Mail setup'));
   console.log(dim('Connects this project to Cloudflare: sending, receiving, storage, Access and deploy.'));
 
+  // Flags win over the saved answers. Another address means another mailbox, so then none of them apply.
+  let saved = loadProgress();
+  if (saved && args.address && args.address.toLowerCase() !== saved.address) saved = null;
+  let resume = false;
+  if (saved) {
+    saved = {
+      ...saved,
+      displayName: args['display-name'] || saved.displayName,
+      hostname: args.hostname?.toLowerCase() || saved.hostname,
+      worker: args.worker || saved.worker,
+      skipReceive: args['skip-receive'] || saved.skipReceive,
+    };
+    console.log('\n   Setup didn\'t finish last time. These are your answers:');
+    info(bold(`${saved.displayName} <${saved.address}> at https://${saved.hostname}`) + dim(` (Worker "${saved.worker}"${saved.skipReceive ? ', send-only' : ''})`));
+    resume = await confirm('Carry on with them?');
+  }
+
   /* --- 1. Cloudflare login ------------------------------------------------------------------------ */
   step('Cloudflare account');
   if (!wrangler(['--version'], { allowFail: true }).ok) fail('Wrangler is not installed here. Run `npm install` first.');
@@ -282,6 +339,7 @@ async function main() {
   // An install from before wrangler.local.jsonc kept its settings in wrangler.jsonc; start from those.
   const existing = parseJsonc(readFileSync(existsSync(CONFIG) ? CONFIG : TEMPLATE, 'utf8'));
   let accountId = processEnv.CLOUDFLARE_ACCOUNT_ID || existing.account_id || null;
+  if (!accountId && resume && accounts.some((a) => a.id === saved.accountId)) accountId = saved.accountId;
   if (!accountId && accounts.length > 1) {
     accounts.forEach((a, i) => info(`${i + 1}) ${a.name} ${dim(a.id)}`));
     const n = await ask('Which account?', '1', { validate: (v) => (accounts[Number(v) - 1] ? null : 'Pick a number from the list.') });
@@ -299,26 +357,46 @@ async function main() {
   step('Your mailbox');
   const v = existing.vars || {};
   const fromEnv = (k, fallback) => (v[k] && !/example\.com|^Your Name$/.test(v[k]) ? v[k] : fallback);
-  const address = (args.address || (await ask('Email address to send and receive as', fromEnv('FROM_EMAIL', ''), {
+  const answered = resume ? saved : {};
+  const address = (args.address || answered.address || (await ask('Email address to send and receive as', saved?.address || fromEnv('FROM_EMAIL', ''), {
     validate: (a) => (EMAIL_RE.test(a) ? null : 'That doesn\'t look like an email address.'),
   }))).toLowerCase();
   if (!EMAIL_RE.test(address)) fail(`Invalid address: ${address}`);
   const domain = address.split('@')[1];
-  const displayName = args['display-name'] || (await ask('Display name on outgoing mail', fromEnv('FROM_NAME', address.split('@')[0])));
+  const displayName = args['display-name'] || answered.displayName || (await ask('Display name on outgoing mail', saved?.displayName || fromEnv('FROM_NAME', address.split('@')[0])));
   const existingHost = existing.routes?.find((r) => r.custom_domain)?.pattern;
-  const hostname = (args.hostname || (await ask('Hostname for the web app', existingHost || `mail.${domain}`, {
+  const hostname = (args.hostname || answered.hostname || (await ask('Hostname for the web app', saved?.hostname || existingHost || `mail.${domain}`, {
     validate: (h) => (HOST_RE.test(h) ? null : 'Use a hostname like mail.example.com.'),
   }))).toLowerCase();
-  const worker = args.worker || existing.name || 'cloudy-mail';
+  const worker = args.worker || saved?.worker || existing.name || 'cloudy-mail';
+  const skipReceive = Boolean(args['skip-receive'] || answered.skipReceive);
   // undefined = leave forwarding as it is; '' = stop forwarding; an address = forward there.
   // A FORWARD_TO var from an older install moves to a secret.
+  const forwardProblem = (a) => {
+    if (!a || a === 'none') return null;
+    if (!EMAIL_RE.test(a)) return `Invalid forwarding address: ${a}`;
+    return a.toLowerCase() === address ? 'Forwarding to the same address would loop. Pick a different one or leave it empty.' : null;
+  };
   let forwardTo = args['forward-to'] ?? (v.FORWARD_TO || undefined);
-  if (forwardTo === undefined && !args.yes) {
-    forwardTo = (await ask('Also forward incoming mail to (optional, e.g. your Gmail; Enter keeps the current setting, "none" stops it)', '')) || undefined;
+  if (forwardTo === undefined && answered.forwarding === 'none') forwardTo = '';
+  const askAgain = forwardTo === undefined && answered.forwarding === 'address';
+  if (askAgain && args.yes) warn('You also gave a forwarding address, but that\'s never saved in a file. Pass it again with --forward-to.');
+  else if (askAgain) info('Your forwarding address is never saved in a file, so enter that one again.');
+  if (forwardTo === undefined && !args.yes && (!resume || askAgain)) {
+    // Enter has to say what it does: after a run that stopped early there's no current address to keep.
+    const enter = { true: 'Enter keeps the current address, "none" stops it', false: 'Enter for none', null: 'Enter changes nothing, "none" stops it' }[isForwarding(worker)];
+    forwardTo = (await ask(`Also forward incoming mail to (optional, e.g. your Gmail; ${enter})`, '', { validate: forwardProblem })) || undefined;
   }
+  if (forwardProblem(forwardTo)) fail(forwardProblem(forwardTo));
   if (forwardTo === 'none') forwardTo = '';
-  if (forwardTo && !EMAIL_RE.test(forwardTo)) fail(`Invalid forwarding address: ${forwardTo}`);
-  if (forwardTo && forwardTo.toLowerCase() === address) fail('Forwarding to the same address would loop. Pick a different one or leave it empty.');
+
+  // `forwarding` is what's still to be done: store an address, stop ("none"), or nothing.
+  const progress = { address, displayName, hostname, worker, accountId, skipReceive };
+  if (forwardTo !== undefined) progress.forwarding = forwardTo ? 'address' : 'none';
+  else if (askAgain && args.yes) progress.forwarding = 'address';
+  const install = `${accountId}/${worker}/${address}`;
+  if (saved?.checked === install) progress.checked = install;
+  saveProgress(progress);
 
   const cfg = {
     worker,
@@ -337,7 +415,12 @@ async function main() {
     bucket: (existing.d1_databases?.[0]?.database_id && existing.r2_buckets?.[0]?.bucket_name) || worker,
   };
   ok(`${displayName} <${address}> at https://${hostname} ${dim(`(Worker "${worker}")`)}`);
-  if (!existsSync(CONFIG) && !cfg.dbId) await checkNameIsFree(worker, address);
+  // Once is enough: after that, a database with this name is the one the last run made.
+  if (!existsSync(CONFIG) && !cfg.dbId && progress.checked !== install) {
+    await checkNameIsFree(worker, address);
+    progress.checked = install;
+    saveProgress(progress);
+  }
 
   /* --- 3. Sending ---------------------------------------------------------------------------------- */
   step(`Email Sending for ${domain}`);
@@ -355,7 +438,7 @@ async function main() {
   }
 
   /* --- 4. Receiving -------------------------------------------------------------------------------- */
-  let receive = !args['skip-receive'];
+  let receive = !skipReceive;
   if (receive) {
     step(`Email Routing for ${domain}`);
     const routing = wrangler(['email', 'routing', 'settings', domain], { allowFail: true });
@@ -377,19 +460,6 @@ async function main() {
       } else {
         warn('Skipping receiving. The app will still send; re-run setup to add receiving later.');
       }
-    }
-    if (receive && forwardTo) {
-      const list = wrangler(['email', 'routing', 'addresses', 'list'], { allowFail: true }).out;
-      const row = list
-        .split('\n')
-        .map((l) => l.split('│').map((cell) => cell.trim()))
-        .find((cells) => cells[2]?.toLowerCase() === forwardTo.toLowerCase());
-      if (!row) {
-        wrangler(['email', 'routing', 'addresses', 'create', forwardTo]);
-        warn(`Sent a verification email to ${forwardTo}. Click its link; until then, mail is stored but not forwarded.`);
-      } else if (!/^\d{4}-\d\d-\d\d/.test(row[3] || '')) {
-        warn(`${forwardTo} isn't verified yet. Click the link Cloudflare emailed it; until then, mail is stored but not forwarded.`);
-      } else ok(`Forwarding copies to ${forwardTo} (verified).`);
     }
   }
 
@@ -424,16 +494,24 @@ async function main() {
 
   // After the deploy: a secret can't share its name with a var, and an older install's FORWARD_TO var
   // is only gone once the new config is deployed.
-  const secrets = wrangler(['secret', 'list', '--format', 'json'], { allowFail: true, config: true });
-  const hasForward = secrets.ok && /"name":\s*"FORWARD_TO"/.test(secrets.out);
+  const forwarding = isForwarding(worker);
   if (forwardTo) {
     wrangler(['secret', 'put', 'FORWARD_TO'], { config: true, input: forwardTo });
     ok(`Forwarding to ${forwardTo} ${dim('(stored as the FORWARD_TO secret)')}.`);
-  } else if (forwardTo === '' && hasForward) {
-    wrangler(['secret', 'delete', 'FORWARD_TO'], { config: true, input: 'y\n' });
-    ok('Stopped forwarding.');
-  } else if (forwardTo === undefined && hasForward) {
+    // Only now, so that nobody gets the verification email, clicks it and waits for mail from a run that
+    // stopped before it stored the address.
+    if (receive) verifyDestination(forwardTo);
+  } else if (forwardTo === '') {
+    if (forwarding !== false) wrangler(['secret', 'delete', 'FORWARD_TO'], { config: true, input: 'y\n' });
+    ok(forwarding === false ? 'Incoming mail isn\'t forwarded.' : 'Stopped forwarding.');
+  } else if (forwarding) {
     ok('Forwarding is unchanged.');
+  } else if (forwarding === false) {
+    info('Incoming mail isn\'t forwarded. To turn that on, run: npm run setup -- --forward-to <address>');
+  } else warn('Couldn\'t check whether incoming mail is forwarded.');
+  if (forwardTo !== undefined) {
+    delete progress.forwarding;
+    saveProgress(progress);
   }
 
   /* --- 7. Route incoming mail to the Worker --------------------------------------------------------- */
@@ -488,6 +566,9 @@ async function main() {
     ok('Redeployed with Access enabled.');
   }
 
+  rmSync(PROGRESS, { force: true });
+  answersSaved = false;
+
   /* --- Done ---------------------------------------------------------------------------------------- */
   const check = (await waitForDns(hostname, 6)) ? await fetch(`https://${hostname}/`, { redirect: 'manual' }).catch(() => null) : null;
   // With Managed OAuth on (for AI agents), Access answers a script like this one with a 401 and not a redirect.
@@ -532,5 +613,5 @@ async function detectTeamDomain(hostname) {
 }
 
 main()
-  .catch((err) => fail(err?.stack || String(err)))
+  .catch((err) => fail(err?.name === 'AbortError' ? 'Stopped.' : err?.stack || String(err))) // AbortError: Ctrl+C at a question
   .finally(() => rl?.close());
