@@ -23,7 +23,8 @@ const FLAGS = {
   hostname: 'Where the app is served, e.g. mail.example.com',
   'forward-to': 'Also forward incoming mail here ("none" to stop; omit to keep the current setting)',
   worker: 'Worker name (default: from wrangler.jsonc)',
-  'access-aud': 'AUD tag of the Access application protecting the hostname',
+  'access-email': 'Who can sign in, when setup creates the Access application (default: your Cloudflare login)',
+  'access-aud': 'AUD tag of an Access application you made yourself (omit to have setup create one)',
   'access-team-domain': 'Access team domain, e.g. https://yourteam.cloudflareaccess.com (detected if omitted)',
   'skip-receive': 'Send-only: leave Email Routing alone',
   yes: 'Accept defaults and confirm every step without asking',
@@ -270,6 +271,7 @@ async function main() {
 
   /* --- 2. Your settings --------------------------------------------------------------------------- */
   step('Your mailbox');
+  if (args['access-email'] && !EMAIL_RE.test(args['access-email'])) fail(`Invalid address for --access-email: ${args['access-email']}`);
   const v = existing.vars || {};
   const fromEnv = (k, fallback) => (v[k] && !/example\.com|^Your Name$/.test(v[k]) ? v[k] : fallback);
   const address = (args.address || (await ask('Email address to send and receive as', fromEnv('FROM_EMAIL', ''), {
@@ -437,23 +439,28 @@ async function main() {
 
   /* --- 8. Cloudflare Access ------------------------------------------------------------------------- */
   step('Lock it down with Cloudflare Access');
+  let signInAs = loginEmail;
   const accessReady = cfg.aud && cfg.teamDomain && !args['access-aud'];
   if (accessReady) {
     ok(`Already configured ${dim(`(${cfg.teamDomain})`)}.`);
   } else {
-    if (!args['access-aud']) {
+    const app = args['access-aud'] ? null : await setUpAccess({ accountId, hostname, address, loginEmail });
+    if (app) {
+      cfg.aud = app.aud;
+      signInAs = app.email || null;
+    } else if (!args['access-aud']) {
       const dash = accountId
         ? `https://dash.cloudflare.com/${accountId}/one/access-controls/apps/self-hosted/add`
         : 'https://dash.cloudflare.com → Zero Trust → Access controls → Applications → Add an application → Self-hosted';
-      info('Wrangler can\'t create Access applications, so this one step is in the dashboard:');
+      info('To create the Access application in the dashboard:');
       info(`  1. Open ${bold(dash)}`);
       info(`  2. Public hostname: ${bold(hostname)}`);
       info(`  3. Policy: Allow → Include → Emails → ${bold(loginEmail || 'your email')}`);
       info(`  4. Save, then copy the ${bold('Application Audience (AUD) Tag')} (Additional settings).`);
       info(dim('     First time in Zero Trust? It asks you to pick a team name and the free plan first.'));
     }
-    cfg.aud = args['access-aud'] || (await ask('Paste the AUD tag', '', { validate: (a) => (/^[0-9a-f]{64}$/.test(a) ? null : 'The AUD tag is 64 hex characters.') }));
-    cfg.teamDomain = (args['access-team-domain'] || cfg.teamDomain || (await detectTeamDomain(hostname)) || (await ask('Access team domain', '', {
+    if (!app) cfg.aud = args['access-aud'] || (await ask('Paste the AUD tag', '', { validate: (a) => (/^[0-9a-f]{64}$/.test(a) ? null : 'The AUD tag is 64 hex characters.') }));
+    cfg.teamDomain = (args['access-team-domain'] || app?.teamDomain || cfg.teamDomain || (await detectTeamDomain(hostname)) || (await ask('Access team domain', '', {
       validate: (t) => (/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(t) ? null : 'Expected https://<team>.cloudflareaccess.com'),
     }))).replace(/\/+$/, '');
     ok(`Team domain: ${cfg.teamDomain}`);
@@ -469,7 +476,7 @@ async function main() {
     check &&
     ((check.status >= 300 && check.status < 400 && /cloudflareaccess\.com/.test(check.headers.get('location') || '')) ||
       (check.status === 401 && check.headers.has('www-authenticate')));
-  console.log(`\n${green(bold('Done.'))} Open ${bold(`https://${hostname}`)} and sign in with ${loginEmail || 'your Access login'}.`);
+  console.log(`\n${green(bold('Done.'))} Open ${bold(`https://${hostname}`)} and sign in with ${signInAs || 'your Access login'}.`);
   if (check && !guarded) warn(`https://${hostname} answered without an Access redirect (HTTP ${check.status}). Check the Access application's hostname.`);
   if (!check) info(dim('(The hostname isn\'t reachable from here yet. New custom domains can take a minute or two.)'));
   console.log(dim('Re-run `npm run setup` any time; it only changes what\'s missing.'));
@@ -488,6 +495,118 @@ async function waitForDns(hostname, tries = 24) {
     await new Promise((res) => setTimeout(res, 5000));
   }
   return false;
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+/* cf, for Access                                                                                   */
+
+// Wrangler can't manage Access, and its sign-in doesn't cover it. Cloudflare's cf CLI can, but it would double
+// the size of node_modules for a step most installs run once, so npm fetches it when setup gets here.
+const CF = 'cf@1.2.0';
+// Signing in under a profile of our own leaves any cf login you already have alone.
+const CF_PROFILE = 'cloudy-mail-setup';
+const CF_SCOPES = ['access-acct.read', 'access-acct.write', 'access-app.read', 'access-app.write', 'access-policy.read', 'access-policy.write', 'access-org.read', 'account:read'];
+
+/**
+ * Runs cf and returns its JSON `result`, or its `error` ({ message, status, errors }). Goes through npm's own
+ * script when it can, because on Windows npx needs a shell, which would mangle JSON arguments.
+ */
+function cf(argList, { interactive = false } = {}) {
+  const npm = /npm-cli\.js$/.test(processEnv.npm_execpath || '') && processEnv.npm_execpath;
+  const [command, prefix] = npm ? [process.execPath, [npm, 'exec', '--yes', '--', CF]] : ['npx', ['--yes', CF]];
+  const r = spawnSync(command, [...prefix, ...argList], {
+    env: childEnv,
+    encoding: 'utf8',
+    stdio: interactive ? 'inherit' : ['ignore', 'pipe', 'pipe'],
+    shell: !npm && process.platform === 'win32',
+  });
+  if (interactive) return r.status === 0 ? {} : { error: { message: 'it stopped before it finished.' } };
+  try {
+    if (r.status === 0) return { result: JSON.parse(r.stdout) };
+    // One line of JSON, though npm may print notices of its own after it.
+    return { error: JSON.parse(r.stderr.split('\n').findLast((l) => l.startsWith('{"error"'))).error };
+  } catch {
+    return { error: { message: strip(r.stderr || r.error?.message || 'cf returned something unexpected.').trim() } };
+  }
+}
+
+const notSignedIn = (error) =>
+  Boolean(error) &&
+  ((error.kind === 'command' && /authenticat|log ?in/i.test(error.message)) ||
+    [401, 403].includes(error.status) ||
+    Boolean(error.errors?.some((e) => [9106, 9109, 10000].includes(e.code))));
+const accessNotEnabled = (r) => (r.error ? r.error.status === 404 || /not[ _]enabled/i.test(JSON.stringify(r.error)) : !r.result?.auth_domain);
+
+/**
+ * Creates the Access application for the hostname, or finds the one that's there. Returns its
+ * { aud, teamDomain, email }, or null if it has to be done in the dashboard.
+ */
+async function setUpAccess({ accountId, hostname, address, loginEmail }) {
+  info('Setup can create the Access application for you, with Cloudflare\'s cf command-line tool.');
+  if (!(await confirm('Create it now? (Answer n to do it in the dashboard instead.)'))) return null;
+  info(dim('Starting cf. The first time, npm downloads it, which can take a minute.'));
+
+  let profile = [];
+  const giveUp = (error) => {
+    if (processEnv.CLOUDFLARE_API_TOKEN && notSignedIn(error)) {
+      warn('Your CLOUDFLARE_API_TOKEN can\'t do this. It needs these account permissions:');
+      info('  Access: Apps and Policies Write');
+      info('  Access: Organizations, Identity Providers, and Groups Read');
+    } else warn(`cf couldn't do it: ${error.message}`);
+    return null;
+  };
+  try {
+    let org = cf(['zero-trust', 'organization', 'get']);
+    if (!accessNotEnabled(org) && notSignedIn(org.error)) {
+      if (processEnv.CLOUDFLARE_API_TOKEN) return giveUp(org.error);
+      if (!stdin.isTTY) {
+        warn('cf needs a browser to sign in. Set CLOUDFLARE_API_TOKEN to run this without one.');
+        return null;
+      }
+      info('cf has its own sign-in. Approve it in your browser. It can only change Access settings, and setup removes it afterwards.');
+      rl?.close(); // or the terminal stays in readline's raw mode, where Ctrl+C can't stop cf
+      rl = undefined;
+      profile = ['--profile', CF_PROFILE];
+      const login = cf(['auth', 'create', CF_PROFILE, '--scopes', ...CF_SCOPES], { interactive: true });
+      if (login.error) return giveUp(login.error);
+      org = cf(['zero-trust', 'organization', 'get', ...profile]);
+    }
+    while (accessNotEnabled(org)) {
+      warn('This account doesn\'t use Zero Trust yet, which Access is part of.');
+      info(`  1. Open ${bold(`https://dash.cloudflare.com/${accountId || ''}/one`)}`);
+      info('  2. Pick a team name and the Free plan. Cloudflare asks for a payment method, but the plan costs nothing.');
+      if (args.yes || !(await confirm('Done?'))) return null;
+      org = cf(['zero-trust', 'organization', 'get', ...profile]);
+    }
+    if (org.error) return giveUp(org.error);
+    const teamDomain = `https://${org.result.auth_domain}`;
+
+    const apps = cf(['zero-trust', 'access', 'applications', 'list', '--domain', hostname, ...profile]);
+    if (apps.error) return giveUp(apps.error);
+    const existing = (apps.result || []).find((a) => a.type === 'self_hosted' && (a.domain === hostname || a.destinations?.some((d) => d.uri === hostname)));
+    if (existing) {
+      ok(`Using the Access application "${existing.name}", which already covers ${hostname}. Who can sign in stays as it is.`);
+      return { aud: existing.aud, teamDomain };
+    }
+
+    info('Whoever you let in can read and send all the mail in this mailbox.');
+    const email = (args['access-email'] || (await ask('Email address to let in', loginEmail || '', {
+      validate: (a) => (EMAIL_RE.test(a) ? null : 'That doesn\'t look like an email address.'),
+    }))).toLowerCase();
+    if (email === address) warn('If Access emails you a sign-in code, it will arrive in this mailbox, which you can\'t open without the code.');
+    const app = {
+      type: 'self_hosted',
+      name: `Cloudy Mail: ${address}`,
+      destinations: [{ type: 'public', uri: hostname }],
+      policies: [{ name: `Cloudy Mail: let in ${email}`, decision: 'allow', include: [{ email: { email } }], precedence: 1 }],
+    };
+    const created = cf(['zero-trust', 'access', 'applications', 'create', '--body', JSON.stringify(app), ...profile]);
+    if (created.error) return giveUp(created.error);
+    ok(`Created the Access application "${app.name}". Only ${email} can sign in.`);
+    return { aud: created.result.aud, teamDomain, email };
+  } finally {
+    if (profile.length) cf(['auth', 'delete', CF_PROFILE]);
+  }
 }
 
 /** Access redirects unauthenticated visitors to <team>.cloudflareaccess.com, which reveals the team domain. */

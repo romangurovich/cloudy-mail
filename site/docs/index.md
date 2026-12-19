@@ -17,8 +17,8 @@ Cloudy Mail is a mail client for one address on your own domain. It's a single C
 | Compare | [Setup script](/docs/setup/) | [Deploy button](/docs/deploy-button/) |
 |---|---|---|
 | **Starts in** | Your terminal | Your browser |
-| **Does** | Everything except creating the Access application | Copies the repository, then creates the Worker, database and bucket |
-| **Then you** | Create the Access application when the script asks | Clone your copy and run the setup script |
+| **Does** | Everything, and asks before it changes where your mail goes | Copies the repository, then creates the Worker, database and bucket |
+| **Then you** | Open the app and sign in | Clone your copy and run the setup script |
 
 Most people should use the setup script. The button still needs it to connect email and Access, so it only changes how you begin.
 

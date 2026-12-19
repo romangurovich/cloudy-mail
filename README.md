@@ -68,7 +68,11 @@ a Worker secret, not in any file. Then it takes care of these steps:
 | Deploy the Worker to your hostname | `wrangler deploy` |
 | Store the forwarding address | `wrangler secret put FORWARD_TO` |
 | Route your address to the Worker | `wrangler email routing rules` |
-| Protect the app with **Cloudflare Access** | You create the app in the dashboard and paste its AUD tag. The script detects the team domain and redeploys. |
+| Protect the app with **Cloudflare Access** | `cf zero-trust access applications create`, then `wrangler deploy` again |
+
+Wrangler can't manage Access, so for that step the script uses [`cf`](https://developers.cloudflare.com/cf/),
+Cloudflare's newer command-line tool. npm downloads it when it's needed, and it has its own sign-in. The
+script asks who to let in (you, unless you say otherwise) and removes that sign-in when it's done.
 
 Before it changes anything risky, it stops and asks first:
 
@@ -88,8 +92,11 @@ scripted runs, pass `--yes` and flags (`npm run setup -- --help`):
 
 ```bash
 npm run setup -- --yes --address you@example.com --display-name "Your Name" \
-  --hostname mail.example.com --forward-to you@gmail.com --access-aud <aud>
+  --hostname mail.example.com --forward-to you@gmail.com
 ```
+
+Without a terminal, `cf` can't sign in through a browser. Set `CLOUDFLARE_API_TOKEN`, or make the Access
+application yourself and pass `--access-aud <aud>`.
 
 ### Using the Deploy button instead
 
@@ -104,6 +111,8 @@ and set the build's deploy command to `npm run deploy`. Otherwise deploy from yo
 `npm run deploy`.
 
 ### Doing the Access step by hand
+
+If you'd rather not use `cf`, answer `n` when setup offers to create the Access application:
 
 1. In the Cloudflare dashboard, go to **Zero Trust → Access controls → Applications → Add an
    application → Self-hosted**. The first time, it asks you to pick a team name and the free plan.
