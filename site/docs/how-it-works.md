@@ -33,7 +33,7 @@ Setup limits the Worker's sending permission to your own address.
 
 ## The code
 
-There's no framework, and the client has no build step.
+There's no framework, and the client is served as it's written. `cf` uses Vite to bundle the Worker's code.
 
 | Path | What |
 |---|---|

@@ -6,7 +6,7 @@ The repository includes a workflow, `.github/workflows/ci.yml`, that checks ever
 
 ## Turn it on
 
-1. Run `npm run setup` first, so that the Worker and `wrangler.local.jsonc` exist.
+1. Run `npm run setup` first, so that the Worker and `mailbox.local.json` exist.
 2. In the Cloudflare dashboard, go to **Account API tokens → Create Token** and pick the **Edit Cloudflare Workers** template. Add **D1: Edit**, which the template leaves out. Limit the token to your account and your domain.
 3. In your copy of the repository, add three secrets and then the variable that turns deploys on. The first two commands ask for the value:
 
@@ -19,7 +19,7 @@ gh secret set CLOUDFLARE_ACCOUNT_ID
 ```
 
 ```bash
-gh secret set WRANGLER_LOCAL_CONFIG < wrangler.local.jsonc
+gh secret set MAILBOX_SETTINGS < mailbox.local.json
 ```
 
 ```bash
@@ -30,17 +30,21 @@ The next push to `main` deploys.
 
 ## When your settings change
 
-The workflow deploys with the settings in the `WRANGLER_LOCAL_CONFIG` secret, not the file on your computer. After you change `wrangler.local.jsonc`, by hand or with setup, set the secret again:
+The workflow deploys with the settings in the `MAILBOX_SETTINGS` secret, not the file on your computer. After you change `mailbox.local.json`, by hand or with setup, set the secret again:
 
 ```bash
-gh secret set WRANGLER_LOCAL_CONFIG < wrangler.local.jsonc
+gh secret set MAILBOX_SETTINGS < mailbox.local.json
 ```
 
 Otherwise the next merge puts the old settings back. Worker secrets such as `FORWARD_TO` aren't affected by deploys.
 
+If you turned this on before Cloudy Mail used `cf`, your `WRANGLER_LOCAL_CONFIG` secret still works. Once `MAILBOX_SETTINGS` exists, that one is used instead.
+
+A deploy from here replaces changes made to the Worker in the dashboard, without asking.
+
 ## What ends up in the logs
 
-Anyone can read the Actions logs of a public repository. Wrangler normally prints a Worker's settings when it deploys, including your address and Access details, so the workflow limits it to errors. Keep `WRANGLER_LOG: error` if you change the deploy step.
+Anyone can read the Actions logs of a public repository. `cf` normally prints a Worker's settings when it deploys, including your address and Access details, so in CI `npm run deploy` only shows that output if something fails, and without those values.
 
 ## Turn it off
 

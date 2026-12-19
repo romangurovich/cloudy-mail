@@ -61,9 +61,9 @@ jobs:
           # Not the mailbox's token: this one can only deploy the cloudy-mail-site Worker.
           CLOUDFLARE_API_TOKEN: ${{ secrets.SITE_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_LOG: error
         run: |
           : "${CLOUDFLARE_API_TOKEN:?Add the SITE_CLOUDFLARE_API_TOKEN secret (see site/README.md)}"
           : "${CLOUDFLARE_ACCOUNT_ID:?Add the CLOUDFLARE_ACCOUNT_ID secret (see site/README.md)}"
-          npm run site:deploy
+          # Nobody can answer cf's questions here, such as whether to replace a change made in the dashboard.
+          npm run site:deploy -- --force
           echo "Deployed $GITHUB_SHA"

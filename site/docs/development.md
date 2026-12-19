@@ -16,16 +16,16 @@ Start the app, then open `http://localhost:8787`:
 npm run dev
 ```
 
-There's no sign-in here: `npm run dev` starts `src/dev.js`, which leaves out the Access check. Deploys use `src/index.js`, which always has it.
+There's no sign-in here: `npm run dev` starts `src/dev.js`, which leaves out the Access check. Builds and deploys use `src/index.js`, which always has it.
 
-The database and bucket are local copies, so nothing you do here touches your real mailbox. If you've run setup, the app still uses the name and address from `wrangler.local.jsonc`.
+The database and bucket are local copies, so nothing you do here touches your real mailbox. If you've run setup, the app still uses the name and address from `mailbox.local.json`.
 
 ## Receive a test message
 
 Save a message as `message.eml`, then post it to the Worker's email handler:
 
 ```bash
-curl -X POST 'http://localhost:8787/cdn-cgi/handler/email?from=a@example.org&to=you@example.com' \
+curl -X POST 'http://localhost:8787/cdn-cgi/local/email?from=a@example.org&to=you@example.com' \
   --data-binary @message.eml
 ```
 
@@ -45,7 +45,7 @@ A message that's already stored, with the same `Message-ID` and contents, is ign
 
 ## Send a test message
 
-Nothing is delivered. Wrangler prints each outgoing message and writes its parts under `.wrangler/tmp/email/`.
+Nothing is delivered. `cf` prints each outgoing message and writes its parts under `.cloudflare/tmp/email/`.
 
 ## Connect an agent
 
@@ -67,10 +67,10 @@ That checks the JavaScript for syntax errors. The tests cover the MCP server and
 npm test
 ```
 
-Pull requests also bundle the Worker without deploying it:
+Pull requests also build the Worker without deploying it:
 
 ```bash
-npm run wrangler -- deploy --dry-run
+npx cf deploy --dry-run
 ```
 
 ## Work on this website
