@@ -41,6 +41,13 @@ If the address is already verified, you can set the secret directly:
 npm run wrangler -- secret put FORWARD_TO
 ```
 
+### If forwarded mail doesn't arrive
+
+1. **Check that forwarding is on.** The app shows the address at the bottom of the sidebar. If it isn't there, the secret isn't set, even if you verified the address with Cloudflare. Run setup with `--forward-to` as above.
+2. **Check that the address is verified** in the same Cloudflare account as your mailbox. `npm run wrangler -- email routing addresses list` shows `pending` if it isn't.
+3. **Test from a third address.** Some providers [discard mail](https://developers.cloudflare.com/email-service/get-started/route-emails/) that seems to come from the account it's delivered to, so don't send the test from the inbox you forward to. Look in its spam folder too.
+4. **Look for the reason.** Run `npm run wrangler -- tail`, send another message, and look for `Failed to forward`.
+
 ## Commands
 
 Each of these uses `wrangler.local.jsonc` when it exists, and the template when it doesn't.
