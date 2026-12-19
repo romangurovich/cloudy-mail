@@ -10,6 +10,6 @@
 
 ## Checklist
 
-- [ ] `npm run check` and `npm run wrangler -- deploy --dry-run` pass
+- [ ] `npm run check` and `npx cf deploy --dry-run` pass
 - [ ] The README and `site/docs/` match the change, if it affects them
 - [ ] No real addresses, hostnames, Cloudflare IDs or mail in the code, text or screenshots
